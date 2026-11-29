@@ -644,9 +644,7 @@ struct Canon : Module {
 // browser thumbnail.
 // =============================================================================
 static Canon* canonPreview() {
-	static Canon* m = nullptr;
-	if (m) return m;
-	m = new Canon();
+	Canon* m = new Canon();
 	sfs::previewConnect(m->inputs[Canon::GATE_INPUT + 0], 1);
 	sfs::previewConnect(m->inputs[Canon::SET_INPUT], 1);
 	m->params[Canon::PATTERN_PARAM + 1].setValue(1.f);
@@ -674,6 +672,7 @@ static Canon* canonPreview() {
 	for (int i = 0; i < 100; i++) { a.frame = frame++; m->process(a); }
 	return m;
 }
+SFS_PREVIEW(Canon, canonPreview);
 
 // =============================================================================
 // The screen: a tab per set along the top, and one four-octave keyboard below
@@ -702,6 +701,7 @@ static const double CN_VIEW_HOLD = 5.0;                  // s the screen stays o
 
 struct CanonDisplay : OpaqueWidget {
 	Canon* module = nullptr;
+	sfs::PreviewInstance<Canon> preview;   // the browser thumbnail's instance (module == NULL)
 	std::shared_ptr<Font> font;
 	double lastClick = -1e9;
 
@@ -857,13 +857,14 @@ struct CanonDisplay : OpaqueWidget {
 		if (n >= 0) { module->set[clamp(module->viewSet, 0, CN_SETS - 1)].n[n].prob[c] = 1.f; e.consume(this); }
 	}
 	void step() override {
+		preview.step();
 		OpaqueWidget::step();
 		// follow the set playing, unless you clicked the screen a moment ago
 		if (module && module->viewFollow && system::getTime() - lastClick > CN_VIEW_HOLD) module->viewSet = module->cur;
 	}
 
 	void draw(const DrawArgs& args) override {
-		if (!module) { module = canonPreview(); module->viewSet = module->cur; draw(args); module = nullptr; return; }
+		if (!module) { module = preview.draw(canonPreview); module->viewSet = module->cur; draw(args); module = nullptr; return; }
 		NVGcontext* vg = args.vg;
 		if (!font || font->handle < 0) font = sfs::screenFontFace();
 		float W = box.size.x, H = box.size.y;

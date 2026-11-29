@@ -696,9 +696,7 @@ struct Pole : Module {
 // up and down to narrow or widen it; double-click to reset it.
 // =============================================================================
 static Pole* polePreview() {
-	static Pole* m = nullptr;
-	if (m) return m;
-	m = new Pole();
+	Pole* m = new Pole();
 	m->params[Pole::SPREAD_PARAM].setValue(0.75f);
 	m->params[Pole::MODE_PARAM].setValue(1.f);
 	m->params[Pole::TOPO_PARAM].setValue(1.f);
@@ -709,11 +707,14 @@ static Pole* polePreview() {
 	sfs::previewRun(*m, 0.1f, frame);
 	return m;
 }
+SFS_PREVIEW(Pole, polePreview);
 
 static const float PO_DB_TOP = 18.f, PO_DB_BOT = -42.f;
 
 struct PoleDisplay : Widget {
 	Pole* module = nullptr;
+	sfs::PreviewInstance<Pole> preview;   // the browser thumbnail's instance (module == NULL)
+	void step() override { preview.step(); Widget::step(); }
 	std::shared_ptr<Font> font;
 	int drag = -1;          // pair being dragged
 	int hover = -1;
@@ -813,7 +814,7 @@ struct PoleDisplay : Widget {
 
 	void drawLayer(const DrawArgs& args, int layer) override {
 		if (layer != 1) return;
-		if (!module) { module = polePreview(); drawLayer(args, layer); module = nullptr; return; }
+		if (!module) { module = preview.draw(polePreview); drawLayer(args, layer); module = nullptr; return; }
 		NVGcontext* vg = args.vg;
 		if (!font || font->handle < 0) font = sfs::screenFontFace();
 		bool hasFont = font && font->handle >= 0;

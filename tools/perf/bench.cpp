@@ -27,6 +27,8 @@
 // every output's channel 0 and the sum of its channels. tools/perf/compare.py
 // compares two such files (the last commit's build against this one).
 #include "plugin.hpp"
+#include "preview.hpp"
+#include <chrono>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -177,6 +179,28 @@ int main(int argc, char** argv) {
 	p.path = argc > 2 ? argv[2] : ".";       // the checkout, for res/
 	const char* only = argc > 1 && std::strcmp(argv[1], "all") ? argv[1] : nullptr;
 	init(&p);
+	// The browser thumbnails: each builder built and freed, best of three, against
+	// the budget. Exit status is the number over budget.
+	if (getenv("BENCH_PREVIEWS")) {
+		int over = 0;
+		for (const sfs::PreviewEntry& e : sfs::previewRegistry()) {
+			if (only && std::strcmp(e.name, only)) continue;
+			// the first build is what the browser waits for (it fills any
+			// once-per-session cache); the best of three after it is a rebuild
+			double first = 0.0, best = 1e9;
+			for (int r = 0; r < 4; r++) {
+				auto t0 = std::chrono::steady_clock::now();
+				e.buildAndFree();
+				double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+				if (r == 0) first = ms; else best = std::min(best, ms);
+			}
+			bool bad = first > sfs::PREVIEW_FIRST_BUDGET_MS || best > sfs::PREVIEW_BUDGET_MS;
+			over += bad;
+			std::printf("%-10s first %7.2f ms   rebuild %7.2f ms%s\n", e.name, first, best, bad ? "   OVER BUDGET" : "");
+		}
+		std::printf("%d thumbnail(s) over budget (%.0f ms a rebuild, %.0f ms the first build)\n", over, sfs::PREVIEW_BUDGET_MS, sfs::PREVIEW_FIRST_BUDGET_MS);
+		return over;
+	}
 	if (const char* out = getenv("BENCH_RENDER")) {
 		const char* cs = getenv("BENCH_CASE") ? getenv("BENCH_CASE") : "stim";
 		float rs = getenv("BENCH_SECONDS") ? (float)atof(getenv("BENCH_SECONDS")) : 5.f;

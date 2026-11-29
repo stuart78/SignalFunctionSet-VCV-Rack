@@ -3160,14 +3160,13 @@ const int Canopy::DRIFT_AXES;
 const int Canopy::LOOK;
 
 static Canopy* canopyPreview() {
-	static Canopy* m = nullptr;
-	if (m) return m;
-	m = new Canopy();
+	Canopy* m = new Canopy();
 	m->params[Canopy::RATE_PARAM].setValue(0.62f);
 	int64_t frame = 0;
-	sfs::previewRun(*m, 3.2f, frame);
+	sfs::previewRun(*m, 3.2f, frame, 6000.f);   // the warm-up only moves the drops (preview.hpp)
 	return m;
 }
+SFS_PREVIEW(Canopy, canopyPreview);
 
 // ── the view ─────────────────────────────────────────────────────────────
 // A perspective camera on an orbit round the middle of the volume.
@@ -3254,6 +3253,8 @@ static inline CpPal cpPal() {
 
 struct CanopyDisplay : OpaqueWidget {
 	Canopy* module = nullptr;
+	sfs::PreviewInstance<Canopy> preview;   // the browser thumbnail's instance (module == NULL)
+	void step() override { preview.step(); OpaqueWidget::step(); }
 	enum Grab { NONE, BODY, HEIGHT, END_A, END_B, ORBIT };
 	Grab grab = NONE;
 	int  grabbed = -1;
@@ -4337,7 +4338,7 @@ struct CanopyDisplay : OpaqueWidget {
 	}
 
 	void draw(const DrawArgs& args) override {
-		if (!module) { module = canopyPreview(); draw(args); module = nullptr; return; }
+		if (!module) { module = preview.draw(canopyPreview); draw(args); module = nullptr; return; }
 		NVGcontext* vg = args.vg;
 		CanopyView V = view();
 		const Canopy& M = *module;

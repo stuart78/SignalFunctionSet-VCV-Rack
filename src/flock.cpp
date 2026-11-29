@@ -929,18 +929,18 @@ struct Flock : Module {
 
 // ── the browser thumbnail: a flock in flight, a hawk half way through ──────
 static Flock* flockPreview() {
-	static Flock* pm = nullptr;
-	if (pm) return pm;
-	pm = new Flock();
+	Flock* pm = new Flock();
 	pm->params[Flock::WEIGHT_PARAM].setValue(0.6f);        // about 370 birds
 	sfs::previewConnect(pm->inputs[Flock::GATE_INPUT], 1);
 	pm->inputs[Flock::GATE_INPUT].setVoltage(10.f);
 	int64_t f = 0;
-	sfs::previewRun(*pm, 2.0f, f);
+	const float sr = 2000.f;   // the warm-up only moves the birds (preview.hpp)
+	sfs::previewRun(*pm, 2.0f, f, sr);
 	pm->startle();
-	sfs::previewRun(*pm, 0.3f, f);
+	sfs::previewRun(*pm, 0.3f, f, sr);
 	return pm;
 }
+SFS_PREVIEW(Flock, flockPreview);
 
 // =============================================================================
 // The display: the listener's view of the flock, drawn on the faceplate.
@@ -971,6 +971,8 @@ static inline const FlPal& flPal() {
 
 struct FlockDisplay : OpaqueWidget {
 	Flock* module = nullptr;
+	sfs::PreviewInstance<Flock> preview;   // the browser thumbnail's instance (module == NULL)
+	void step() override { preview.step(); OpaqueWidget::step(); }
 	std::shared_ptr<Font> font;
 	float visL = 3.f;                         // smoothed vertical scale, semitones
 	float viewY = 0.f;                        // smoothed view centre, semitones
@@ -993,7 +995,7 @@ struct FlockDisplay : OpaqueWidget {
 	}
 
 	void draw(const DrawArgs& args) override {
-		if (!module) { module = flockPreview(); draw(args); module = nullptr; return; }
+		if (!module) { module = preview.draw(flockPreview); draw(args); module = nullptr; return; }
 		NVGcontext* vg = args.vg;
 		if (!font || font->handle < 0) font = sfs::screenFontFace();
 		float w = box.size.x, h = box.size.y;

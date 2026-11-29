@@ -138,7 +138,28 @@ if ! out="$(python3 "$ROOT/tools/panel_dark.py" --check 2>&1)"; then
     dn=$((dn + $(printf '%s\n' "$out" | grep -c .)))
 fi
 
-total=$((n + tn + mn + dn))
+# Browser thumbnails: every live thumbnail built against its budget (5 ms a
+# rebuild, 20 ms the first build; src/preview.hpp), through tools/perf. Timing
+# depends on what else the machine is doing, so a run over budget is repeated
+# once before it counts, and the load average is printed beside it.
+pn=0
+if "$ROOT/tools/perf/build.sh" >/dev/null 2>&1; then
+    if ! out="$(BENCH_PREVIEWS=1 "$ROOT/tools/perf/build/bench" all "$ROOT" 2>&1)"; then
+        out="$(BENCH_PREVIEWS=1 "$ROOT/tools/perf/build/bench" all "$ROOT" 2>&1)"
+        pn=$?
+        if [ "$pn" -ne 0 ]; then
+            echo
+            echo "── browser thumbnails over budget ($(uptime | sed 's/.*load/load/')) ──"
+            printf '%s\n' "$out" | grep "OVER BUDGET"
+        fi
+    fi
+else
+    echo
+    echo "── tools/perf did not build, so the thumbnails were not timed ──"
+    pn=1
+fi
+
+total=$((n + tn + mn + dn + pn))
 echo
-echo "$n cppcheck + $tn clang-tidy + $mn manifest + $dn dark panels = $total finding(s) in our own sources."
+echo "$n cppcheck + $tn clang-tidy + $mn manifest + $dn dark panels + $pn thumbnails = $total finding(s) in our own sources."
 exit "$total"

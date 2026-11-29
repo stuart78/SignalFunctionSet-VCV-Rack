@@ -1766,9 +1766,7 @@ static const NVGcolor SG_TABCOL[SG_NTAB] = {
 // speaking (measured across the presets: the bells and bars show four or
 // five, the pads take longer to arrive), over the LEVEL curve that shaped them.
 static Sigma* sigmaPreview() {
-	static Sigma* pm = nullptr;
-	if (pm) return pm;
-	pm = new Sigma();
+	Sigma* pm = new Sigma();
 	pm->loadPreset(14);   // CS-80
 	sfs::previewConnect(pm->inputs[Sigma::GATE_INPUT], 1);
 	pm->inputs[Sigma::GATE_INPUT].setVoltage(10.f);
@@ -1776,9 +1774,11 @@ static Sigma* sigmaPreview() {
 	sfs::previewRun(*pm, 0.4f, f);
 	return pm;
 }
+SFS_PREVIEW(Sigma, sigmaPreview);
 
 struct SigmaDisplay : OpaqueWidget {
 	Sigma* module = nullptr;
+	sfs::PreviewInstance<Sigma> preview;   // the browser thumbnail's instance (module == NULL)
 	std::shared_ptr<Font> font;
 	int np() const { return module ? module->nPartials : 16; }
 	enum Drag { DRAG_NONE, DRAG_BARS, DRAG_MATRIX, DRAG_PAN };
@@ -2044,6 +2044,7 @@ void SigmaDisplay::onLeave(const LeaveEvent& e) {
 	OpaqueWidget::onLeave(e);
 }
 void SigmaDisplay::step() {
+	preview.step();
 	// While a drag is in progress the value under the pointer is changing, so
 	// keep the readout live rather than leaving it at whatever it said when the
 	// drag started -- during an edit is exactly when you want to see the number.
@@ -2074,7 +2075,7 @@ void SigmaDisplay::step() {
 void SigmaDisplay::drawLayer(const DrawArgs& args, int layer) {
 	if (layer != 1) { OpaqueWidget::drawLayer(args, layer); return; }
 	// The thumbnail is a real instance drawn by this same function.
-	if (!module) { module = sigmaPreview(); drawLayer(args, layer); module = nullptr; return; }
+	if (!module) { module = preview.draw(sigmaPreview); drawLayer(args, layer); module = nullptr; return; }
 	NVGcontext* vg = args.vg;
 	float s = box.size.x / SG_DESIGN_W;
 	if (!font || font->handle < 0) font = sfs::screenFontFace();

@@ -1058,16 +1058,19 @@ typedef TTrLaneLight<3> TrLaneLight3;
 // the ink is the ink the module would have laid: retraced plateaus pool, a
 // scribble stays thin, a step is a thick vertical stroke. The stand-in it
 // replaces was four sines of one width.
+// the thumbnail runs at a low rate: its warm-up only lays ink on the paper (preview.hpp)
+static const float TRACE_PREVIEW_SR = 1000.f;
 template <class F>
 static void traceStroke(Trace& m, int64_t& f, int lane, double seconds, F fn) {
 	m.brushLane = lane;
-	const int hop = 800;                     // a mouse sample every 60th of a second
-	int n = (int)(seconds * sfs::PREVIEW_SR);
-	rack::engine::Module::ProcessArgs a = sfs::previewArgs();
+	const float sr = TRACE_PREVIEW_SR;
+	const int hop = (int)(sr / 60.f);        // a mouse sample every 60th of a second
+	int n = (int)(seconds * sr);
+	rack::engine::Module::ProcessArgs a = sfs::previewArgs(0, sr);
 	for (int i = 0; i < n; i++) {
 		if (i % hop == 0) {
 			Trace::UiBrush b;
-			b.val = fn((double)i / sfs::PREVIEW_SR);
+			b.val = fn((double)i / sr);
 			b.off = 0.f;
 			b.down = true;
 			m.uiPublish(b);
@@ -1077,16 +1080,14 @@ static void traceStroke(Trace& m, int64_t& f, int lane, double seconds, F fn) {
 	}
 	Trace::UiBrush up;
 	m.uiPublish(up);
-	sfs::previewRun(m, 0.2f, f);             // let the exit taper finish
+	sfs::previewRun(m, 0.2f, f, sr);         // let the exit taper finish
 }
 
 static Trace* tracePreview() {
-	static Trace* pm = nullptr;
-	if (pm) return pm;
-	pm = new Trace();
+	Trace* pm = new Trace();
 	pm->params[Trace::SPREAD_PARAM].setValue(0.3f);
 	int64_t f = 0;
-	sfs::previewRun(*pm, 0.01f, f);
+	sfs::previewRun(*pm, 0.01f, f, TRACE_PREVIEW_SR);
 	const double lap = 4.0;                  // one revolution at the default length
 	// lane 1: plateaus retraced three times, the transitions nudged each lap
 	// so only the sustains accumulate
@@ -1117,13 +1118,16 @@ static Trace* tracePreview() {
 		double u = std::fmod(t, lap) / lap;
 		return (float)(-3.8 + 7.2 * u + 0.5 * std::sin(6.2831853 * 3.0 * u));
 	});
-	sfs::previewRun(*pm, 1.3f, f);
+	sfs::previewRun(*pm, 1.3f, f, TRACE_PREVIEW_SR);
 	pm->brushLane = 0;
 	return pm;
 }
+SFS_PREVIEW(Trace, tracePreview);
 
 struct TraceDisplay : OpaqueWidget {
 	Trace* module = nullptr;
+	sfs::PreviewInstance<Trace> preview;   // the browser thumbnail's instance (module == NULL)
+	void step() override { preview.step(); OpaqueWidget::step(); }
 	std::shared_ptr<Font> font;
 
 	enum DragKind { DRAG_NONE, DRAG_PAPER, DRAG_OFFSET };
@@ -1218,7 +1222,7 @@ void TraceDisplay::apply(Vec p) {
 void TraceDisplay::drawLayer(const DrawArgs& args, int layer) {
 	if (layer != 1) { OpaqueWidget::drawLayer(args, layer); return; }
 	// The thumbnail is a real instance drawn by this same function.
-	if (!module) { module = tracePreview(); drawLayer(args, layer); module = nullptr; return; }
+	if (!module) { module = preview.draw(tracePreview); drawLayer(args, layer); module = nullptr; return; }
 	NVGcontext* vg = args.vg;
 	float s = box.size.x / TR_DESIGN_W;
 	if (!font || font->handle < 0) font = sfs::screenFontFace();

@@ -837,28 +837,29 @@ static const NVGcolor BT_A_COL = nvgRGB(0x00, 0x97, 0xDE);   // the A channel: b
 static const NVGcolor BT_B_COL = nvgRGB(0x3F, 0xBF, 0x6F);   // the B channel: green
 
 static Battery* batteryPreview() {
-	static Battery* m = nullptr;
-	if (m) return m;
-	m = new Battery();
+	Battery* m = new Battery();
 	const std::vector<BtTemplate>& T = btTemplates();
 	const BtTemplate* funk = nullptr;
 	for (const BtTemplate& t : T) if (t.id == "funk.sixteen") funk = &t;
 	if (funk) m->pat[0] = funk->roles[funk->mainIdx];
 	else m->defaultPattern();
 	sfs::previewConnect(m->inputs[Battery::CLOCK_INPUT], 1);
-	rack::engine::Module::ProcessArgs a = sfs::previewArgs();
-	int period = 6000;   // sixteenths at 120 BPM
+	const float sr = 8000.f;   // the screen draws the steps (preview.hpp)
+	rack::engine::Module::ProcessArgs a = sfs::previewArgs(0, sr);
+	int period = (int)(0.125f * sr);   // sixteenths at 120 BPM
 	int n = 13 * period + period / 4;
 	for (int i = 0; i < n; i++) {
-		m->inputs[Battery::CLOCK_INPUT].setVoltage((i % period) < 240 ? 10.f : 0.f);
+		m->inputs[Battery::CLOCK_INPUT].setVoltage((i % period) < (int)(0.005f * sr) ? 10.f : 0.f);
 		a.frame = i;
 		m->process(a);
 	}
 	return m;
 }
+SFS_PREVIEW(Battery, batteryPreview);
 
 struct BatteryDisplay : OpaqueWidget {
 	Battery* module = nullptr;
+	sfs::PreviewInstance<Battery> preview;   // the browser thumbnail's instance (module == NULL)
 	std::shared_ptr<Font> font;
 	Vec dragPos;
 	enum Drag { D_NONE, D_PAINT, D_VALUE, D_LEN, D_PATTERN };
@@ -1147,6 +1148,7 @@ struct BatteryDisplay : OpaqueWidget {
 	}
 
 	void step() override {
+		preview.step();
 		Battery* m = module;
 		if (m && m->viewFollow && system::getTime() > holdUntil) {
 			m->editPattern = m->cur;
@@ -1181,7 +1183,7 @@ struct BatteryDisplay : OpaqueWidget {
 
 	void drawLayer(const DrawArgs& args, int layer) override {
 		if (layer != 1) { OpaqueWidget::drawLayer(args, layer); return; }
-		if (!module) { module = batteryPreview(); drawLayer(args, layer); module = nullptr; return; }
+		if (!module) { module = preview.draw(batteryPreview); drawLayer(args, layer); module = nullptr; return; }
 		NVGcontext* vg = args.vg;
 		if (!font || font->handle < 0) font = sfs::screenFontFace();
 		bool hasFont = font && font->handle >= 0;

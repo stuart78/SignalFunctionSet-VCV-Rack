@@ -94,20 +94,23 @@ the live path draw it:
 ```cpp
 #include "preview.hpp"
 
+// a NEW instance every call: the display owns it, never a static
 static Chime* chimePreview() {
-    static Chime* pm = nullptr;          // built once, kept for the plugin's life
-    if (pm) return pm;
-    pm = new Chime();
+    Chime* pm = new Chime();
     int64_t f = 0;
     sfs::previewRun(*pm, 2.5f, f);       // two and a half seconds of the default patch
     return pm;
 }
 
-void ChimeDisplay::draw(const DrawArgs& args) {
-    ...
-    if (!module) { module = chimePreview(); draw(args); module = nullptr; return; }
-    // the live path, unchanged
-}
+struct ChimeDisplay : Widget {
+    Chime* module = nullptr;
+    sfs::PreviewInstance<Chime> preview;              // the thumbnail's instance
+    void step() override { preview.step(); Widget::step(); }   // frees it once unused
+    void draw(const DrawArgs& args) override {
+        if (!module) { module = preview.draw(chimePreview); draw(args); module = nullptr; return; }
+        // the live path, unchanged
+    }
+};
 ```
 
 Inputs are patched by setting `Port::channels` directly (`sfs::previewConnect`),
@@ -115,8 +118,68 @@ since `setChannels()` is a no-op on a port the engine has not connected; Sigma
 holds a gate at 10 V, Kit fires its eight instruments a seventh of a second
 apart, Trace publishes mouse samples through `uiPublish()` so the ink is laid by
 the real brush. Nothing touches `APP->engine`: the instance is private to the
-UI thread, never registered, and deliberately never freed (it would otherwise
-be destroyed at unload, after the window it might reference).
+UI thread and never registered.
+
+**The instance is short-lived** (since 2.27.1). `sfs::PreviewInstance` builds it
+when the display draws with `module == NULL` and deletes it four frames after
+the last draw. Every layer drawn in one frame (`draw()` and `drawLayer()`)
+shares one instance. Rack's browser (`ModelBox` in `src/app/Browser.cpp`) draws
+each thumbnail into a `FramebufferWidget` and redraws it only when that
+framebuffer is dirty, on a zoom change for example, so an instance is built
+about once per redraw, not once per frame. A hidden browser is still stepped,
+so the instances are freed after the browser closes too.
+
+It was a static, never freed, until 2.27.1, and that was wrong twice over:
+
+- **A thread in a static instance crashed Rack at exit.** Diapason's
+  constructor starts its room worker. The thumbnail's instance was never
+  deleted, so the worker was still running when Rack unloaded the plugin, and
+  Rack crashed on quit with a stack of `??` (reported on Linux after opening
+  the module browser). Deleting the instance runs its destructor, which stops
+  the thread. A builder that does not need a thread should still stop it at
+  once (`cisternPreview()`, `diapasonPreview()`).
+- **It held every browsed module in memory for the session**, whether or not
+  the module was ever placed. Nineteen modules use this pattern.
+
+A widget whose `step()` reads the instance must use `get()` or the
+possibly-null `m` there and `draw()` only from draw, or reading it every frame
+keeps it alive (Cistern).
+
+### The budget
+
+A thumbnail is built on the UI thread the first time the browser shows the
+module and again after every zoom change, and a user with a large library
+scrolls past hundreds of modules. So every builder has a budget, in
+`preview.hpp`: **5 ms a rebuild**, and **20 ms for the first build**, which may
+also fill a once-per-session cache that the real module shares (Garamut's
+air-column tables, Battery's template file, Cistern's room geometry, Kit's
+calibrated hat). Register the builder with `SFS_PREVIEW(Name, builder)` after
+it, and time them all with
+
+```bash
+tools/perf/build.sh && BENCH_PREVIEWS=1 tools/perf/build/bench all .
+```
+
+which `tools/static-check.sh` runs at release time. Timings move with the
+machine's load (a load average of 240 doubled every figure), so judge them on a
+quiet machine.
+
+In 2.27.0 the nineteen builders took about 1.4 s together and Cistern 0.6 s on
+its own. Three changes brought the first builds to about 70 ms in all and every
+rebuild under 3 ms:
+
+- **Run the warm-up at a low sample rate.** A warm-up that only has to move
+  what the screen draws (birds, drops, cycles, ink, a ringing head) covers the
+  same seconds in a fraction of the samples: `previewRun(m, seconds, frame,
+  sr)`. It works where the module takes its rate from `ProcessArgs`; Diapason's
+  engine takes it from `onSampleRateChange`, so its builder sets it too. Rates
+  in use: Flock 2 kHz, Trace and Wake 1 kHz, Canopy 6 kHz, Chime, Concrete,
+  Battery, Spool and Diapason 8 kHz, Carillon and Kit 12 kHz.
+- **Do not compute what the screen only reports.** Cistern's thumbnail no longer
+  traces its room: the decay figures it shows are written into the builder.
+- **Cache what is the same every time.** A calibrated hi-hat depends only on
+  the sample rate, so Kit builds one per rate and copies it (bit-identical, and
+  real Kits with two hats build faster too).
 
 Two things to check before adopting it for a module: that `process()` does not
 reach for `APP->engine` (Kit's `onSampleRateChange()` does, so the preview

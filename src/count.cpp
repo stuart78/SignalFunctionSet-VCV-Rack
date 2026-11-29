@@ -318,9 +318,7 @@ struct Count : Module {
 // per output, lit where its mask passes and bright on the step it is on.
 // =============================================================================
 static Count* countPreview() {
-	static Count* m = nullptr;
-	if (m) return m;
-	m = new Count();
+	Count* m = new Count();
 	m->params[Count::DIV_PARAM + 1].setValue((float)(CT_UNITY + 2));
 	m->params[Count::MASK_PARAM + 1].setValue((float)CT_E3);
 	m->params[Count::MASK_PARAM + 2].setValue((float)CT_ODD);
@@ -333,12 +331,15 @@ static Count* countPreview() {
 	sfs::previewRun(*m, 2.3f, frame);
 	return m;
 }
+SFS_PREVIEW(Count, countPreview);
 
 struct CountDisplay : OpaqueWidget {
 	Count* module = nullptr;
+	sfs::PreviewInstance<Count> preview;   // the browser thumbnail's instance (module == NULL)
+	void step() override { preview.step(); OpaqueWidget::step(); }
 	std::shared_ptr<Font> font;
 	void draw(const DrawArgs& args) override {
-		if (!module) { module = countPreview(); draw(args); module = nullptr; return; }
+		if (!module) { module = preview.draw(countPreview); draw(args); module = nullptr; return; }
 		NVGcontext* vg = args.vg;
 		if (!font || font->handle < 0) font = sfs::screenFontFace();
 		float W = box.size.x, H = box.size.y;

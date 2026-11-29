@@ -1370,9 +1370,7 @@ struct StrataView {
 };
 
 static Strata* strataPreview() {
-	static Strata* m = nullptr;
-	if (m) return m;
-	m = new Strata();
+	Strata* m = new Strata();
 	m->params[Strata::X_PARAM].setValue(0.55f);
 	m->params[Strata::Y_PARAM].setValue(0.4f);
 	m->addStep(1, 6, 0); m->addStep(5, 2, 0); m->addStep(6, 6, 1); m->addStep(2, 3, 1);
@@ -1381,6 +1379,7 @@ static Strata* strataPreview() {
 	for (int i = 0; i < 16; i++) { a.frame = frame++; m->process(a); }
 	return m;
 }
+SFS_PREVIEW(Strata, strataPreview);
 
 // The table is drawn as a CUBE: columns span x -1..1, rows recede over the
 // same 2 in depth, and the layers spread over the same 2 in height. Packed
@@ -1390,6 +1389,7 @@ static const float D = ST_CUBE_D;                // the rows' depth
 
 struct StrataDisplay : OpaqueWidget {
 	Strata* module = nullptr;
+	sfs::PreviewInstance<Strata> preview;   // the browser thumbnail's instance (module == NULL)
 	std::shared_ptr<Font> font;
 	Vec pressPos; float dragDist = 0.f; bool pressed = false;
 	int dragLis = -1;                                  // the listener being dragged, or -1
@@ -1635,6 +1635,7 @@ struct StrataDisplay : OpaqueWidget {
 	}
 
 	void step() override {
+		preview.step();
 		OpaqueWidget::step();
 		if (module) delete module->retired.exchange(nullptr);
 	}
@@ -1703,7 +1704,7 @@ struct StrataDisplay : OpaqueWidget {
 	}
 
 	void draw(const DrawArgs& args) override {
-		if (!module) { module = strataPreview(); draw(args); module = nullptr; return; }
+		if (!module) { module = preview.draw(strataPreview); draw(args); module = nullptr; return; }
 		NVGcontext* vg = args.vg;
 		float w = box.size.x, h = box.size.y;
 		nvgBeginPath(vg); nvgRoundedRect(vg, 0, 0, w, h, mm2px(1.27f));   // the designer's screen radius

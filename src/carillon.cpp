@@ -883,17 +883,17 @@ static inline float carillonRadius(const CarillonView& V, const Carillon& m, int
 }
 
 static Carillon* carillonPreview() {
-	static Carillon* m = nullptr;
-	if (m) return m;
-	m = new Carillon();
+	Carillon* m = new Carillon();
 	m->presetRods(Carillon::ROD_MESH);
-	rack::engine::Module::ProcessArgs a = sfs::previewArgs();
+	const float sr = 12000.f;   // the screen draws which bells ring (preview.hpp)
+	rack::engine::Module::ProcessArgs a = sfs::previewArgs(0, sr);
 	int64_t frame = 0;
 	for (int i = 0; i < 64; i++) { a.frame = frame++; m->process(a); }
 	m->strike(12, 4.f, -1);
-	for (int i = 0; i < (int)(0.55f * sfs::PREVIEW_SR); i++) { a.frame = frame++; m->process(a); }
+	for (int i = 0; i < (int)(0.55f * sr); i++) { a.frame = frame++; m->process(a); }
 	return m;
 }
+SFS_PREVIEW(Carillon, carillonPreview);
 
 // Drawn on the faceplate, so it has a dark-panel palette too: bells in light
 // ink on the dark faceplate. The light values are unchanged.
@@ -913,6 +913,8 @@ static const NVGcolor PL_HOT  = nvgRGB(0xEC, 0x65, 0x2E);
 
 struct CarillonDisplay : OpaqueWidget {
 	Carillon* module = nullptr;
+	sfs::PreviewInstance<Carillon> preview;   // the browser thumbnail's instance (module == NULL)
+	void step() override { preview.step(); OpaqueWidget::step(); }
 	std::shared_ptr<Font> font;
 	int dragBell = -1, dragMic = -1;                 // what the press landed on
 	int hoverBell = -1;
@@ -998,7 +1000,7 @@ struct CarillonDisplay : OpaqueWidget {
 	}
 
 	void draw(const DrawArgs& args) override {
-		if (!module) { module = carillonPreview(); draw(args); module = nullptr; return; }
+		if (!module) { module = preview.draw(carillonPreview); draw(args); module = nullptr; return; }
 		NVGcontext* vg = args.vg;
 		if (!font || font->handle < 0) font = sfs::screenFontFace();
 		CarillonView V(box.size.x, box.size.y, module);

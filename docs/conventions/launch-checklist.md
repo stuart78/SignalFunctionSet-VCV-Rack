@@ -29,6 +29,11 @@ applies until it comes out.
       faceplate in code checked in a `SFS_PREFER_DARK=1 Rack -t` render. See
       [panel-design.md](panel-design.md#dark-panels).
 
+- [ ] **A live thumbnail is within budget.** Built through `sfs::PreviewInstance`,
+      registered with `SFS_PREVIEW`, and under 5 ms a rebuild (20 ms the first
+      build): `BENCH_PREVIEWS=1 tools/perf/build/bench all .`, which
+      `static-check.sh` runs. See [browser-preview-pattern.md](browser-preview-pattern.md#the-budget).
+
 - [ ] **`drawPreview()` on every custom display.** The VCV Library builds its
       thumbnail with `module == NULL`. Without one the browser shows a dark
       slab. `./tools/screenshots.sh` renders through the same path, so a missing

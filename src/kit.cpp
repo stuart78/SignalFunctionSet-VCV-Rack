@@ -1,4 +1,7 @@
 #include "plugin.hpp"
+#include <vector>
+#include <memory>
+#include <mutex>
 #include "panel-style.hpp"
 #include "preview.hpp"
 #include "membrane.hpp"
@@ -154,6 +157,21 @@ static const int KIT_NPRESET = (int)(sizeof(KIT_PRESETS) / sizeof(KIT_PRESETS[0]
 // cable, which is a good sign the size is right.
 static const int KIT_N = 8;
 
+// A calibrated hat depends only on the sample rate (its seed and geometry are
+// fixed), and calibrating runs the model for 100 ms of audio (~15 ms), so one is
+// built per rate and copied. A kit with two hats, and the browser thumbnail
+// built again after a zoom change, calibrate once instead of every time.
+static const sfs::Hat& protoHat(float sr) {
+	static std::mutex mx;
+	static std::vector<std::pair<float, std::unique_ptr<sfs::Hat>>> cache;
+	std::lock_guard<std::mutex> lk(mx);
+	for (auto& c : cache) if (c.first == sr) return *c.second;
+	std::unique_ptr<sfs::Hat> h(new sfs::Hat());
+	h->init(sr);
+	cache.push_back(std::make_pair(sr, std::move(h)));
+	return *cache.back().second;
+}
+
 struct Kit : Module {
 	enum ParamId {
 		SIZE_PARAM, TENSION_PARAM, STIFF_PARAM, AIR_PARAM,
@@ -218,7 +236,7 @@ struct Kit : Module {
 		int   hatSlot[sfs::Hat::MAXM] = {};   // the membrane mode each top-plate mode is drawn as
 		void useHat(float sampleRate) {
 			if (hat.ready && hat.sr == sampleRate) return;
-			hat.init(sampleRate);
+			hat = protoHat(sampleRate);
 			// a plate mode (m, n) is drawn as the membrane's (m, n + 1), whose
 			// shape the screen already knows; those without one are not drawn
 			for (int k = 0; k < hat.top.n; k++) {
@@ -737,21 +755,23 @@ struct Kit : Module {
 // the eight tabs are eight drums at eight moments of their decay with a level
 // bar under each. Drawn by the live code, from a real Kit.
 static Kit* kitPreview() {
-	static Kit* pm = nullptr;
-	if (pm) return pm;
-	pm = new Kit();
+	Kit* pm = new Kit();
 	sfs::previewConnect(pm->inputs[Kit::GATE_INPUT], KIT_N);
 	int64_t f = 0;
+	// the warm-up only sets the heads moving, so it runs at a low rate (preview.hpp);
+	// a hat calibrates once per rate and is copied after that
+	const float sr = 12000.f;
 	static const int order[KIT_N] = {7, 5, 3, 6, 2, 4, 1, 0};
 	for (int k = 0; k < KIT_N; k++) {
 		int c = order[k];
 		pm->inputs[Kit::GATE_INPUT].setVoltage(10.f, c);
-		sfs::previewRun(*pm, 0.005f, f);
+		sfs::previewRun(*pm, 0.005f, f, sr);
 		pm->inputs[Kit::GATE_INPUT].setVoltage(0.f, c);
-		sfs::previewRun(*pm, (k == KIT_N - 1) ? 0.06f : 0.09f, f);
+		sfs::previewRun(*pm, (k == KIT_N - 1) ? 0.06f : 0.09f, f, sr);
 	}
 	return pm;
 }
+SFS_PREVIEW(Kit, kitPreview);
 
 static bool kitEditIsHat(Module* m) {
 	Kit* k = dynamic_cast<Kit*>(m);
@@ -760,6 +780,8 @@ static bool kitEditIsHat(Module* m) {
 
 struct KitDisplay : OpaqueWidget {
 	Kit* module = nullptr;
+	sfs::PreviewInstance<Kit> preview;   // the browser thumbnail's instance (module == NULL)
+	void step() override { preview.step(); OpaqueWidget::step(); }
 	std::shared_ptr<Font> font;
 	Vec dragFrom;
 	// THE INSTRUMENT BEING DRAWN. The main view draws the edited one; the tab
@@ -780,7 +802,7 @@ struct KitDisplay : OpaqueWidget {
 		if (!font || font->handle < 0) font = sfs::screenFontFace();
 		nvgScissor(args.vg, RECT_ARGS(Rect(Vec(0, 0), box.size)));
 		Kit* live = module;
-		if (!module) module = kitPreview();
+		if (!module) module = preview.draw(kitPreview);
 		S = cur();
 		drawLive(args);
 		drawTabs(args);

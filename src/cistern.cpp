@@ -511,15 +511,22 @@ struct CisternView {
 	}
 };
 
+// The browser thumbnail. Tracing the room takes the best part of a second,
+// which a thumbnail cannot spend, so it is not traced: the figures the screen
+// shows are the ones the default room (the Fort Worden cistern, default
+// positions) measures, written in here (from Cistern::buildNow(), 2026-11-29).
 static Cistern* cisternPreview() {
-	static Cistern* m = nullptr;
-	if (m) return m;
-	m = new Cistern();
+	static const float T60[NB] = {43.920f, 31.442f, 20.811f, 14.864f, 9.496f, 4.335f};
+	Cistern* m = new Cistern();
 	m->stopWorker();
-	m->buildNow();
+	m->ensurePositions(0);
+	for (int b = 0; b < NB; b++) { m->dT60[b] = T60[b]; m->dBase[b] = T60[b]; }
+	m->dX = 56.7f; m->dY = 4.27f; m->dZ = 56.7f; m->dVol = 10570.6f; m->dTMix = 0.2056f;
+	m->dSpace = 0;
 	m->inEnv = 0.5f;
 	return m;
 }
+SFS_PREVIEW(Cistern, cisternPreview);
 
 struct CisternDisplay;
 // The room, drawn into a framebuffer: redrawn only when the space or the view
@@ -532,6 +539,7 @@ struct CisternRoomLayer : Widget {
 
 struct CisternDisplay : OpaqueWidget {
 	Cistern* module = nullptr;
+	mutable sfs::PreviewInstance<Cistern> preview;   // the browser thumbnail's instance (module == NULL)
 	std::shared_ptr<Font> font;
 	Vec pressPos; float dragDist = 0.f;
 	int dragPos = -1, hoverPos = -1;
@@ -568,7 +576,9 @@ struct CisternDisplay : OpaqueWidget {
 		addChild(fb);
 	}
 	// the module being shown: the real one, or the browser's preview instance
-	Cistern* M() const { return module ? module : cisternPreview(); }
+	// (the thumbnail's instance is built here if need be, but only draw() marks
+	// it used, so step() reading it every frame does not keep it alive)
+	Cistern* M() const { return module ? module : preview.get(cisternPreview); }
 	int spaceId() const { return clamp(M()->wSpace.load(), 0, NSPACES - 1); }
 	void sync() {
 		int id = spaceId();
@@ -891,6 +901,9 @@ struct CisternDisplay : OpaqueWidget {
 	}
 
 	void step() override {
+		preview.step();
+		// a thumbnail whose instance has been freed has nothing to sync until it is drawn again
+		if (!module && !preview.m) { OpaqueWidget::step(); return; }
 		sync();
 		fb->box.size = box.size;
 		layer->box.size = box.size;
@@ -1083,6 +1096,12 @@ struct CisternDisplay : OpaqueWidget {
 
 	void draw(const DrawArgs& args) override {
 		NVGcontext* vg = args.vg;
+		if (!module) {
+			// a new thumbnail instance has no positions yet: sync it before drawing
+			bool fresh = !preview.m;
+			preview.draw(cisternPreview);
+			if (fresh) { shownId = -1; sync(); }
+		}
 		Cistern* m = M();
 		float w = box.size.x, h = box.size.y;
 		nvgBeginPath(vg); nvgRoundedRect(vg, 0, 0, w, h, mm2px(1.27f));

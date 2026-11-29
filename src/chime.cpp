@@ -411,16 +411,17 @@ static const NVGcolor CHORANGE    = nvgRGB(0xEC, 0x65, 0x2E);
 // drawn by the same code as the live view. The stand-in it replaces dimmed
 // every tube, because the flag that said "preview" also said "dark".
 static Chime* chimePreview() {
-	static Chime* pm = nullptr;
-	if (pm) return pm;
-	pm = new Chime();
+	Chime* pm = new Chime();
 	int64_t f = 0;
-	sfs::previewRun(*pm, 2.5f, f);
+	sfs::previewRun(*pm, 2.5f, f, 8000.f);   // the warm-up only turns the tubes (preview.hpp)
 	return pm;
 }
+SFS_PREVIEW(Chime, chimePreview);
 
 struct ChimeDisplay : Widget {
 	Chime* module = nullptr;
+	sfs::PreviewInstance<Chime> preview;   // the browser thumbnail's instance (module == NULL)
+	void step() override { preview.step(); Widget::step(); }
 	std::shared_ptr<Font> font;
 	int dragCh = -1;
 	float dragStartY = 0.f, dragStartDeg = 0.f;
@@ -543,7 +544,7 @@ struct ChimeDisplay : Widget {
 		nvgBeginPath(vg); nvgRoundedRect(vg, 0, 0, w, h, 3.f);
 		nvgFillColor(vg, CHBG); nvgFill(vg);
 		float colW = w / CHIME_NCH;
-		if (!module) { module = chimePreview(); draw(args); module = nullptr; return; }
+		if (!module) { module = preview.draw(chimePreview); draw(args); module = nullptr; return; }
 		int sci = module->curScale(); int root = module->curRoot();
 		for (int c = 0; c < CHIME_NCH; c++) {
 			int deg = clamp((int)std::round(module->params[Chime::DEGREE_PARAM + c].getValue()), 0, CHIME_NDEG - 1);
@@ -603,13 +604,14 @@ struct ChimeDisplay : Widget {
 // truthful when ROOT/SCALE CV is patched and the knobs no longer tell the story.
 struct ChimeKeyReadout : Widget {
 	Chime* module = nullptr;
+	ChimeDisplay* disp = nullptr;   // the browser thumbnail reads the display's instance
 	std::shared_ptr<Font> font;
 	void draw(const DrawArgs& args) override {
 		if (!font) font = APP->window->loadFont(asset::system("res/fonts/ShareTechMono-Regular.ttf"));
 		if (!font || font->handle < 0) return;
 		static const char* NN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 		std::string txt = "— —";
-		Chime* m = module ? module : chimePreview();
+		Chime* m = module ? module : disp ? disp->preview.draw(chimePreview) : nullptr;
 		if (m) {
 			int sci = clamp(m->curScale(), 0, sfs::NUM_SCALES - 1);
 			txt = std::string(NN[m->curRoot()]) + "  " + sfs::SCALES[sci].shortName;
@@ -693,6 +695,7 @@ struct ChimeWidget : ModuleWidget {
 
 		ChimeKeyReadout* key = new ChimeKeyReadout();
 		key->module = module;
+		key->disp = disp;
 		key->box.pos  = mm2px(Vec(hp(7.25f), hp(1.1f)));
 		key->box.size = mm2px(Vec(hp(12), hp(1.2f)));
 		addChild(key);

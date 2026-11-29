@@ -1134,12 +1134,11 @@ static ConcreteSample* ccSynth(int kind, float sr) {
 }
 
 static Concrete* concretePreview() {
-	static Concrete* m = nullptr;
-	if (m) return m;
-	m = new Concrete();
+	Concrete* m = new Concrete();
 	m->params[Concrete::PLAY_PARAM].setValue(1.f);
 	int si[4];
-	for (int k = 0; k < 4; k++) si[k] = m->publish(ccSynth(k, sfs::PREVIEW_SR));
+	const float sr = 8000.f;   // the screen draws the clips and the playhead (preview.hpp)
+	for (int k = 0; k < 4; k++) si[k] = m->publish(ccSynth(k, sr));
 	auto put = [&](int l, int k, float t0, float speed, bool rev) {
 		ConcreteSample* s = m->smp[si[k]].load();
 		ConcreteClip c; c.smp = si[k]; c.t0 = t0; c.a = 0.0; c.b = (double)s->n; c.speed = speed; c.rev = rev;
@@ -1154,9 +1153,10 @@ static Concrete* concretePreview() {
 	m->pts[1][CC_FILT] = {{0.f, -0.5f}, {2.f, 0.f}};
 	m->renderCurve(2, CC_VOL); m->renderCurve(3, CC_PAN); m->renderCurve(1, CC_FILT);
 	int64_t frame = 0;
-	sfs::previewRun(*m, 1.3f, frame);
+	sfs::previewRun(*m, 1.3f, frame, sr);
 	return m;
 }
+SFS_PREVIEW(Concrete, concretePreview);
 
 // =============================================================================
 // The screen: four lanes across the loop. CLIPS edits the clips; VOL, FILTER
@@ -1171,6 +1171,7 @@ static const float CC_PT_XDEAD = 2.5f;            // mm sideways before a dragge
 
 struct ConcreteDisplay : OpaqueWidget {
 	Concrete* module = nullptr;
+	sfs::PreviewInstance<Concrete> preview;   // the browser thumbnail's instance (module == NULL)
 	std::shared_ptr<Font> font;
 
 	enum Drag { D_NONE, D_MOVE, D_TRIML, D_TRIMR, D_SPEED, D_POINT, D_PAN };
@@ -1626,6 +1627,7 @@ struct ConcreteDisplay : OpaqueWidget {
 	}
 
 	void step() override {
+		preview.step();
 		OpaqueWidget::step();
 		// a zoomed view turns the page when the playhead leaves it
 		if (module && module->viewFollow && module->moving && zoomed() && drag == D_NONE && system::getTime() > holdUntil) {
@@ -1878,7 +1880,7 @@ struct ConcreteDisplay : OpaqueWidget {
 
 	void drawLayer(const DrawArgs& args, int layer) override {
 		if (layer != 1) return;
-		if (!module) { module = concretePreview(); drawLayer(args, layer); module = nullptr; return; }
+		if (!module) { module = preview.draw(concretePreview); drawLayer(args, layer); module = nullptr; return; }
 		NVGcontext* vg = args.vg;
 		if (!font || font->handle < 0) font = sfs::screenFontFace();
 		bool hasFont = font && font->handle >= 0;

@@ -1051,17 +1051,18 @@ struct Wake : Module {
 // Click the arena to steer a Keys cycle from the keyboard.
 // =============================================================================
 static Wake* wakePreview() {
-	static Wake* m = nullptr;
-	if (m) return m;
-	m = new Wake();
+	Wake* m = new Wake();
 	m->params[Wake::RATE_PARAM].setValue(1.f);     // 32 steps a second
 	int64_t frame = 0;
-	sfs::previewRun(*m, 3.2f, frame);
+	sfs::previewRun(*m, 3.2f, frame, 1000.f);   // the warm-up only drives the cycles (preview.hpp)
 	return m;
 }
+SFS_PREVIEW(Wake, wakePreview);
 
 struct WakeDisplay : OpaqueWidget {
 	Wake* module = nullptr;
+	sfs::PreviewInstance<Wake> preview;   // the browser thumbnail's instance (module == NULL)
+	void step() override { preview.step(); OpaqueWidget::step(); }
 	std::shared_ptr<Font> font;
 	bool hovered = false;
 
@@ -1171,7 +1172,7 @@ struct WakeDisplay : OpaqueWidget {
 
 	void drawLayer(const DrawArgs& args, int layer) override {
 		if (layer != 1) { OpaqueWidget::drawLayer(args, layer); return; }
-		if (!module) { module = wakePreview(); drawLayer(args, layer); module = nullptr; return; }
+		if (!module) { module = preview.draw(wakePreview); drawLayer(args, layer); module = nullptr; return; }
 		NVGcontext* vg = args.vg;
 		if (!font || font->handle < 0) font = sfs::screenFontFace();
 		bool hasFont = font && font->handle >= 0;

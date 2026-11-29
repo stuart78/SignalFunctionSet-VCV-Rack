@@ -983,10 +983,10 @@ struct Spool : Module {
 // because the thumbnail has no file to load, then real gates through the real
 // process, so the heads, bookmarks and the detected pitches are the module's.
 static Spool* spoolPreview() {
-	static Spool* pm = nullptr;
-	if (pm) return pm;
-	pm = new Spool();
-	const float sr = sfs::PREVIEW_SR;
+	Spool* pm = new Spool();
+	// the tapes are written and played at a low rate: the screen draws their
+	// shapes and the heads, not the audio (preview.hpp)
+	const float sr = 8000.f;
 	struct Src { const char* name; float hz; float dur; int kind; };
 	static const Src SRC[SP_N] = {
 		{"pluck", 65.41f, 4.0f, 0}, {"pad", 130.81f, 5.0f, 1},
@@ -1022,8 +1022,9 @@ static Spool* spoolPreview() {
 					break;
 				}
 				default: {  // breath: lowpassed noise under a slow swell
-					lp += (noise() - lp) * 0.08f;
-					v = lp * 2.5f * (0.55f + 0.45f * std::sin(6.2831853f * 0.6f * tt));
+					lp += (noise() - lp) * (0.08f * 48000.f / sr);   // the same cutoff at any rate
+					// lowpassed white noise keeps more of its power at a low rate
+					v = lp * 2.5f * std::sqrt(sr / 48000.f) * (0.55f + 0.45f * std::sin(6.2831853f * 0.6f * tt));
 					break;
 				}
 			}
@@ -1043,24 +1044,27 @@ static Spool* spoolPreview() {
 	pm->inputs[Spool::VOCT_INPUT + 1].setVoltage(0.f, 0);
 	pm->inputs[Spool::VOCT_INPUT + 1].setVoltage(4.f / 12.f, 1);
 	pm->inputs[Spool::VOCT_INPUT + 1].setVoltage(7.f / 12.f, 2);
-	sfs::previewRun(*pm, 0.2f, f);
+	sfs::previewRun(*pm, 0.2f, f, sr);
 	pm->inputs[Spool::GATE_INPUT + 0].setVoltage(10.f, 0);
 	for (int c = 0; c < 3; c++) pm->inputs[Spool::GATE_INPUT + 1].setVoltage(10.f, c);
-	sfs::previewRun(*pm, 0.8f, f);
+	sfs::previewRun(*pm, 0.8f, f, sr);
 	pm->inputs[Spool::GATE_INPUT + 2].setVoltage(10.f, 0);
-	sfs::previewRun(*pm, 0.02f, f);
+	sfs::previewRun(*pm, 0.02f, f, sr);
 	pm->inputs[Spool::GATE_INPUT + 2].setVoltage(0.f, 0);
-	sfs::previewRun(*pm, 0.33f, f);
+	sfs::previewRun(*pm, 0.33f, f, sr);
 	pm->inputs[Spool::GATE_INPUT + 2].setVoltage(10.f, 0);
-	sfs::previewRun(*pm, 0.15f, f);
+	sfs::previewRun(*pm, 0.15f, f, sr);
 	return pm;
 }
+SFS_PREVIEW(Spool, spoolPreview);
 
 // =============================================================================
 // Display -- four lanes, one per tape, each showing where its tape is standing.
 // =============================================================================
 struct SpoolDisplay : Widget {
 	Spool* module = nullptr;
+	sfs::PreviewInstance<Spool> preview;   // the browser thumbnail's instance (module == NULL)
+	void step() override { preview.step(); Widget::step(); }
 	std::shared_ptr<Font> font;
 
 	// THE FOUR TAPES ARE LETTERED AND COLOURED ON THE PANEL, so the screen's
@@ -1080,7 +1084,7 @@ struct SpoolDisplay : Widget {
 	}
 
 	void draw(const DrawArgs& args) override {
-		if (!module) { module = spoolPreview(); draw(args); module = nullptr; return; }
+		if (!module) { module = preview.draw(spoolPreview); draw(args); module = nullptr; return; }
 		NVGcontext* vg = args.vg;
 		if (!font || font->handle < 0) font = sfs::screenFontFace();
 		nvgBeginPath(vg);

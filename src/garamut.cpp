@@ -260,9 +260,7 @@ struct Garamut : Module {
 
 // ── the browser preview: a real drum, struck on both lips ──
 static Garamut* garamutPreview() {
-	static Garamut* m = nullptr;
-	if (m) return m;
-	m = new Garamut();
+	Garamut* m = new Garamut();
 	// three players on the left lip and one on the right, each at its own height
 	sfs::previewConnect(m->inputs[Garamut::GATE_L_INPUT], 3);
 	sfs::previewConnect(m->inputs[Garamut::GATE_R_INPUT], 4);
@@ -276,6 +274,7 @@ static Garamut* garamutPreview() {
 	sfs::previewRun(*m, 0.06f, frame);
 	return m;
 }
+SFS_PREVIEW(Garamut, garamutPreview);
 
 // =============================================================================
 // The drawing: the column on the faceplate, with no screen behind it, in the
@@ -325,6 +324,8 @@ static const NVGcolor GM_HOT = nvgRGB(0xEC, 0x65, 0x2E);
 
 struct GaramutDisplay : OpaqueWidget {
 	Garamut* module = nullptr;
+	sfs::PreviewInstance<Garamut> preview;   // the browser thumbnail's instance (module == NULL)
+	void step() override { preview.step(); OpaqueWidget::step(); }
 	int hoverSide = -1;
 	float hoverY = 0.5f;
 
@@ -450,7 +451,7 @@ struct GaramutDisplay : OpaqueWidget {
 	}
 
 	void draw(const DrawArgs& args) override {
-		if (!module) { module = garamutPreview(); draw(args); module = nullptr; return; }
+		if (!module) { module = preview.draw(garamutPreview); draw(args); module = nullptr; return; }
 		NVGcontext* vg = args.vg;
 		GmPal P = gmPal();
 		Garamut* m = module;

@@ -357,18 +357,17 @@ struct Hocket : Module {
 // a bar is a note it played, orange while it sounds.
 // =============================================================================
 static Hocket* hocketPreview() {
-	static Hocket* m = nullptr;
-	if (m) return m;
-	m = new Hocket();
+	Hocket* m = new Hocket();
 	sfs::previewConnect(m->inputs[Hocket::CV_INPUT], 1);
 	sfs::previewConnect(m->inputs[Hocket::GATE_INPUT], 1);
 	m->params[Hocket::PATTERN_PARAM].setValue((float)HK_SHUF);
 	m->params[Hocket::COUNT_PARAM].setValue(6.f);
 	m->params[Hocket::ON_PARAM + 2].setValue(0.f);
 	static const float MEL[8] = {0.f, 3.f / 12, 7.f / 12, 10.f / 12, 1.f, 10.f / 12, 7.f / 12, 5.f / 12};
-	rack::engine::Module::ProcessArgs a = sfs::previewArgs();
+	const float sr = 6000.f;   // the screen draws the notes, not the audio (preview.hpp)
+	rack::engine::Module::ProcessArgs a = sfs::previewArgs(0, sr);
 	int64_t frame = 0;
-	int n = (int)(3.9f * sfs::PREVIEW_SR), period = 12000;   // eighth notes at 120 BPM
+	int n = (int)(3.9f * sr), period = (int)(0.25f * sr);   // eighth notes at 120 BPM
 	for (int i = 0; i < n; i++) {
 		int k = i / period;
 		m->inputs[Hocket::CV_INPUT].setVoltage(MEL[k % 8]);
@@ -378,12 +377,15 @@ static Hocket* hocketPreview() {
 	}
 	return m;
 }
+SFS_PREVIEW(Hocket, hocketPreview);
 
 static const float HK_DESIGN_W = 154.f;   // the screen's 40.64 mm x 3.78
 static const float HK_WINDOW_S = 4.f;     // seconds of history across the screen
 
 struct HocketDisplay : Widget {
 	Hocket* module = nullptr;
+	sfs::PreviewInstance<Hocket> preview;   // the browser thumbnail's instance (module == NULL)
+	void step() override { preview.step(); Widget::step(); }
 	std::shared_ptr<Font> font;
 
 	void draw(const DrawArgs& args) override {
@@ -395,7 +397,7 @@ struct HocketDisplay : Widget {
 
 	void drawLayer(const DrawArgs& args, int layer) override {
 		if (layer != 1) return;
-		if (!module) { module = hocketPreview(); drawLayer(args, layer); module = nullptr; return; }
+		if (!module) { module = preview.draw(hocketPreview); drawLayer(args, layer); module = nullptr; return; }
 		NVGcontext* vg = args.vg;
 		if (!font || font->handle < 0) font = sfs::screenFontFace();
 		bool hasFont = font && font->handle >= 0;

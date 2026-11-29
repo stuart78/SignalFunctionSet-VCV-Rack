@@ -220,9 +220,17 @@ struct Diapason : Module {
 		running = true;
 		worker = std::thread([this]() { workerLoop(); });
 	}
-	~Diapason() override {
+	// Stops the room worker. The browser thumbnail's instance calls it at once,
+	// since the thumbnail is drawn dry. In 2.27.0 that instance was static and
+	// never deleted, so its worker was still looping when Rack unloaded the
+	// plugin at exit, and crashed it (reported on Linux after opening the
+	// module browser); the instance is now freed after drawing (preview.hpp).
+	void stopWorker() {
 		running = false;
 		if (worker.joinable()) worker.join();
+	}
+	~Diapason() override {
+		stopWorker();
 		freeReverb(rv); rv = nullptr;
 		freeReverb(ringing); ringing = nullptr;
 		freeReverb(newRv.exchange(nullptr));
@@ -497,9 +505,8 @@ struct Diapason : Module {
 };
 
 static Diapason* diapasonPreview() {
-	static Diapason* m = nullptr;
-	if (m) return m;
-	m = new Diapason();
+	Diapason* m = new Diapason();
+	m->stopWorker();
 	m->recall(3);
 	m->params[Diapason::PISTON_PARAM].setValue(3.f);
 	m->params[Diapason::ROOM_PARAM].setValue(0.f);
@@ -515,9 +522,14 @@ static Diapason* diapasonPreview() {
 	m->inputs[Diapason::PEDAL_VOCT_INPUT].setVoltage(-2.f);
 	m->inputs[Diapason::PEDAL_GATE_INPUT].setVoltage(10.f);
 	int64_t frame = 0;
-	sfs::previewRun(*m, 0.6f, frame);
+	// the warm-up only lights the pipes, so it runs at a low rate (preview.hpp);
+	// the engine takes its rate from onSampleRateChange, so it is set here too
+	const float sr = 8000.f;
+	m->eng.setSampleRate(sr);
+	sfs::previewRun(*m, 0.5f, frame, sr);
 	return m;
 }
+SFS_PREVIEW(Diapason, diapasonPreview);
 
 // ── the case front, drawn on the faceplate ──
 struct DpPal { NVGcolor ink, soft, pipe, pipeEdge, box, slat, impost, wood; };
@@ -605,6 +617,7 @@ struct DpCam {
 
 struct DiapasonDisplay : OpaqueWidget {
 	Diapason* module = nullptr;
+	sfs::PreviewInstance<Diapason> preview;   // the browser thumbnail's instance (module == NULL)
 	struct PipeRect { int div, key; Rect r; };
 	std::vector<PipeRect> rects;
 	Rect boxRect[2];
@@ -700,6 +713,7 @@ struct DiapasonDisplay : OpaqueWidget {
 		pressDiv = -1;
 	}
 	void step() override {
+		preview.step();
 		// a release outside the widget still lets the key go
 		if (pressDiv >= 0 && APP->event->getDraggedWidget() != this) release();
 		OpaqueWidget::step();
@@ -1099,7 +1113,7 @@ struct DiapasonDisplay : OpaqueWidget {
 	}
 
 	void draw(const DrawArgs& args) override {
-		if (!module) { module = diapasonPreview(); draw(args); module = nullptr; return; }
+		if (!module) { module = preview.draw(diapasonPreview); draw(args); module = nullptr; return; }
 		if (!lastSize.equals(box.size) || rects.empty()) layout();
 		NVGcontext* vg = args.vg;
 		DpPal P = dpPal();
