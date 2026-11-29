@@ -66,7 +66,9 @@ inline float pulseWidthSec(int idx) {
 // past the pulse that should end it -- which reads downstream as a gate that
 // never falls.
 inline float pulseWidthSec(int idx, float periodSec) {
-	if (pulseIsDuty(idx) && periodSec > 0.f) {
+	// the bounds are spelled out rather than left to pulseIsDuty() so the
+	// static analysers can see the PULSE_DUTIES read is in range
+	if (idx >= NUM_FIXED_WIDTHS && idx < NUM_PULSE_WIDTHS && periodSec > 0.f) {
 		if (idx == PW_100) return std::max(0.001f, periodSec - GATE_GAP_SEC);
 		return std::max(0.001f, periodSec * PULSE_DUTIES[idx]);
 	}

@@ -1,7 +1,7 @@
 {
   "slug": "SignalFunctionSet",
   "name": "Signal Function Set",
-  "version": "2.26.0",
+  "version": "2.27.0",
   "_comment": "Build script will modify slug/name/version for dev builds to allow coexistence",
   "license": "GPL-3.0-or-later",
   "brand": "SignalFunctionSet",
@@ -709,12 +709,11 @@
     {
       "slug": "Diapason",
       "name": "Diapason",
-      "description": "Pipe organ in three divisions, Great, Swell and Pedal, each with its own polyphonic input, stops and wind.",
+      "description": "Pipe organ in three divisions, each with its own poly input, stops and wind",
       "tags": [
         "Synth voice",
         "Polyphonic"
-      ],
-      "hidden": true
+      ]
     }
   ]
 }

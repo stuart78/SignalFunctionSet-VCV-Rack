@@ -37,6 +37,7 @@ Modules grouped by function:
 - [Strata](#strata): A wavetable voice you travel through in three dimensions
 - [Canopy](#canopy): Nine instruments played by drops falling through leaves
 - [Garamut](#garamut): Slit drum with two lips, struck from either side
+- [Diapason](#diapason): Pipe organ in three divisions, played in one of Cistern's rooms
 
 **Filters & Resonators**
 - [Band](#band): Harmonic bandpass bank (isolate individual harmonics)
@@ -640,6 +641,30 @@ A slit drum: a hollow column with a slit along it, where the wall on either side
 **Outputs:** Left, Right.
 
 **Context menu:** whether a roll alternates the two lips.
+
+#### Diapason
+
+<img src="screenshots/Diapason.png" alt="Diapason panel" height="320"> 
+
+**[Diapason on signalfunctionset.com →](https://signalfunctionset.com/projects/diapason)**
+
+A pipe organ in three divisions, Great, Swell and Pedal, each with its own polyphonic V/OCT and GATE and its own stops, joined by three couplers. The engine counts pipes rather than voices: a coupler plays the same pipes a second keyboard would, so a key held through two routes sounds once, and drawing a stop under a held key makes its pipes speak. The organ is heard in a room, one of Cistern's spaces running inside the module, and it is drawn on the faceplate in 3D as it would stand in a gallery.
+
+**Features:**
+- **Seventeen stops** with real names and footages: on the Great a Bourdon 16', Principal 8', Rohrflöte 8', Octave 4', Fifteenth 2', Mixture IV and Trumpet 8'; on the Swell a Gedackt, Gamba, Céleste, Principal 4', Oboe and Trompette, with a tremulant; on the Pedal a Bourdon 32', Subbass 16', Octave 8' and Posaune 16'.
+- **Pipe speech.** Each pipe's fundamental, its 2nd and 3rd harmonics and its upper harmonics start at their own times, by family: a principal speaks with its octave first, a flute with a chiff, a string slowly, a reed from the top. Pipes are voiced and winded a little differently from each other (menu: steady, natural or old organ).
+- **Wind.** Each division has a reservoir that sags under the air its speaking pipes draw, so a big chord lowers the pitch and level a little. WIND sets how much.
+- **The Swell is enclosed.** SWELL closes the box's shutters, taking the Swell down by up to 20 dB and darkening it.
+- **ROOM and MIX.** Six of Cistern's spaces, Old Church by default, or dry. The two sides of the case feed the room's two sources, and MIX blends the organ's direct sound against the room's reverberation. A room comes in within about a tenth of a second.
+- **Eight general pistons.** PISTON (knob and CV) and NEXT recall a registration of stops, couplers and tremulant; SET stores the stops drawn now.
+- **3D case drawing.** Every pipe drawn at the length its pitch gives it, ranks in rows on their chests, the Swell box's shutters opening with SWELL, and a pipe orange while it speaks. Drag to turn it. The menu's flat front view lets you click a pipe to play it.
+- **Ten presets**, from a village organ to a full organ.
+
+**Controls:** 17 stops, 3 couplers, tremulant, Swell pedal, Wind, Tremulant rate and depth, Piston, Set, Level, Room, Mix.
+**Inputs:** Great, Swell and Pedal V/OCT and GATE (all poly), Swell pedal CV, Wind CV, Piston CV, Next.
+**Outputs:** Left, Right (or the C side and the C# side of the case, with ROOM off).
+
+**Context menu:** outputs with ROOM off, pipe irregularity, GREAT notes below a key playing the Pedal, restore the factory pistons, case drawing.
 
 ### Filters & Resonators
 

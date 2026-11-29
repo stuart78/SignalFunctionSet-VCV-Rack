@@ -1079,7 +1079,7 @@ struct Tail {
 	// The loss shelves, stored shelf by shelf across the lines (coefficients
 	// and state), so each shelf runs over all sixteen lines in one loop the
 	// compiler can vectorise. Same arithmetic, same order, as a BQ per line.
-	double sb0[EQ_N - 1][NL], sb1[EQ_N - 1][NL], sb2[EQ_N - 1][NL], sa1[EQ_N - 1][NL], sa2[EQ_N - 1][NL];
+	double sb0[EQ_N - 1][NL] = {}, sb1[EQ_N - 1][NL] = {}, sb2[EQ_N - 1][NL] = {}, sa1[EQ_N - 1][NL] = {}, sa2[EQ_N - 1][NL] = {};
 	double sz1[EQ_N - 1][NL] = {}, sz2[EQ_N - 1][NL] = {};
 	int renorm = 0;
 	float out[2] = {0, 0};

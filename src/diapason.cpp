@@ -309,9 +309,8 @@ struct Diapason : Module {
 		for (int p = 0; p < DP_NPIST; p++) {
 			for (int i = 0; i < DP_NREG; i++) reg[p][i] = false;
 			for (int v : F[p]) {
-				if (v >= 200) reg[p][NSTOP + NCOUP] = true;
-				else if (v >= 100) reg[p][NSTOP + v - 100] = true;
-				else reg[p][v] = true;
+				int j = v >= 200 ? NSTOP + NCOUP : v >= 100 ? NSTOP + v - 100 : v;
+				if (j >= 0 && j < DP_NREG) reg[p][j] = true;
 			}
 		}
 	}
@@ -740,8 +739,8 @@ struct DiapasonDisplay : OpaqueWidget {
 	// ------------------------------------------------------------ in 3D
 	std::vector<Dp3Pipe> p3;
 	std::vector<int> grp[4];          // pipes by chest: Great, Swell, Pedal C side, Pedal C# side
-	Dp3Box base[4];                   // each chest's case (the Swell's runs up to its box floor)
-	Dp3Box swBox;
+	Dp3Box base[4] = {};              // each chest's case (the Swell's runs up to its box floor)
+	Dp3Box swBox = {};
 	float fl[4] = {};                 // the gallery floor: x0 x1 z0 z1
 	float tgt[3] = {};                // what the camera turns about
 	std::vector<float> fitPts;        // x y z triples the view is fitted to

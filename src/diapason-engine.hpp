@@ -144,7 +144,7 @@ inline float hashUnit(uint32_t x) { return (hash32(x) >> 8) * (1.f / 16777216.f)
 inline float keyHz(int key) { return 440.f * std::pow(2.f, (key - 69) / 12.f); }
 
 struct Rank {
-	int stop, div, fam, mix = -1;        // mix: which mixture rank (or -1)
+	int stop = 0, div = 0, fam = 0, mix = -1;   // mix: which mixture rank (or -1)
 	float levelLin = 1.f, cents = 0.f, air = 1.f;
 	int minKey = 0, maxPartials = 24;
 	int mip0 = 0, mipN = 0;              // the tables this rank needs
@@ -197,7 +197,7 @@ struct Engine {
 	int stopRank0[NSTOP], stopRanks[NSTOP];
 	int16_t map[NRANK][128];
 	Pipe pipes[MAXP];
-	int active[MAXP];
+	int active[MAXP] = {};
 	int nActive = 0;
 	int freeList[MAXP];
 	int nFree = 0;
@@ -295,7 +295,7 @@ struct Engine {
 					float a = std::pow(10.f, db / 20.f);
 					int g = n == 1 ? 0 : n <= 3 ? 1 : 2;
 					uint32_t ph = hash32((uint32_t)(r * 977 + n * 31)) & (TN - 1);
-					float* dst = &acc[(size_t)g * TN];
+					float* dst = acc.data() + (size_t)g * TN;
 					for (int i = 0; i < TN; i++) dst[i] += a * sinTab[(ph + (uint32_t)n * i) & (TN - 1)];
 				}
 				for (int i = 0; i < TN; i++) acc[(size_t)3 * TN + i] = acc[i] + acc[TN + i] + acc[2 * TN + i];
