@@ -255,6 +255,40 @@ and the Great flats in the middle, each side's pipes rising toward the centre.
 A pipe fills orange while it speaks. Click a pipe to play that key on its
 division.
 
+### In 3D (menu "Case drawing", the default)
+
+The organ as it would stand in a west gallery, seen in perspective; the flat
+case front above is the menu's other choice, and the one to play pipes from. Drag to
+turn it (up to 63 degrees either side, from level to 63 degrees above),
+double-click to go back to the starting view; the view is saved with the
+patch. Clicking does not play a pipe in this view.
+
+- **Every pipe is drawn, at its true length.** An open pipe is half a
+  wavelength (0.94 of it, for the end correction), a stopped pipe a quarter, a
+  reed's resonator a cone. Diameters halve on the 16th semitone, the usual
+  scale, with strings narrower and stopped flutes wider. The 32' Bourdon's
+  bottom C is 5 m of wood.
+- **A stop is a row across its chest.** On a manual chest every rank of 8' and
+  above shares the key's channel, so a key's pipes line up front to back; the
+  Great's 16' and the pedal ranks are set out by their own widths, as bass
+  pipes are moved off the main chest on a real organ. The C side is on the
+  left and the C# side on the right, the largest pipes at the outside.
+- **Great** in the middle: the Principal 8' at the front on long feet, then
+  the Octave, Fifteenth, the four Mixture ranks, Rohrflöte, Trumpet and the
+  16' Bourdon at the back. **Swell** in a box behind it, raised a little: its
+  near walls are left as edges so its pipes show, and its shutters open with
+  the SWELL control. **Pedal** in two towers spread across the gallery, Octave
+  8' in front and the 32' Bourdon at the back.
+- Wooden stopped pipes (the Bourdons, the Subbass) are square; the Gedackt is
+  metal with a cap, the Rohrflöte has its chimney, the Oboe a bell.
+- A pipe fills orange while it speaks, by its own level, so a coupled key
+  lights the pipes that sound and a mixture lights its four ranks.
+
+The view is drawn back to front: the four chests by the depth of their
+centre, then each chest's pipes by their own depth. About 1,100 pipes, a
+little under 3,000 nanovg paths a frame. `tools/diapason-case-svg.cpp` renders
+the view to SVG from the real drawing code, for checking it without a window.
+
 ## Cost
 
 A pipe costs one table read when settled and three during speech and release,

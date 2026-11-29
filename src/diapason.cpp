@@ -153,6 +153,9 @@ struct Diapason : Module {
 	bool sidesOut = false;
 	int pipes = 1;                    // 0 steady, 1 natural, 2 an old organ
 	float curSwell = 1.f;
+	// the case drawing: 1 in 3D, turned by dragging (the default), 0 the front (click a pipe to play it)
+	int view = 1;
+	float camYaw = -0.15f, camElev = 0.2f;
 
 	// The room. The audio thread owns `rv`; the worker traces a room whenever
 	// ROOM or the sample rate changes and hands over a whole Reverb through the
@@ -467,6 +470,9 @@ struct Diapason : Module {
 		json_object_set_new(r, "split", json_integer(split));
 		json_object_set_new(r, "sides", json_boolean(sidesOut));
 		json_object_set_new(r, "pipes", json_integer(pipes));
+		json_object_set_new(r, "view", json_integer(view));
+		json_object_set_new(r, "camYaw", json_real(camYaw));
+		json_object_set_new(r, "camElev", json_real(camElev));
 		return r;
 	}
 	void dataFromJson(json_t* r) override {
@@ -485,6 +491,9 @@ struct Diapason : Module {
 		if (json_t* j = json_object_get(r, "split")) split = clamp((int)json_integer_value(j), 0, 127);
 		if (json_t* j = json_object_get(r, "sides")) sidesOut = json_boolean_value(j);
 		if (json_t* j = json_object_get(r, "pipes")) pipes = clamp((int)json_integer_value(j), 0, 2);
+		if (json_t* j = json_object_get(r, "view")) view = clamp((int)json_integer_value(j), 0, 1);
+		if (json_t* j = json_object_get(r, "camYaw")) camYaw = clamp((float)json_number_value(j), -1.1f, 1.1f);
+		if (json_t* j = json_object_get(r, "camElev")) camElev = clamp((float)json_number_value(j), 0.f, 1.1f);
 	}
 };
 
@@ -512,16 +521,88 @@ static Diapason* diapasonPreview() {
 }
 
 // ── the case front, drawn on the faceplate ──
-struct DpPal { NVGcolor ink, soft, pipe, pipeEdge, box, slat, impost; };
+struct DpPal { NVGcolor ink, soft, pipe, pipeEdge, box, slat, impost, wood; };
 static inline DpPal dpPal() {
 	const sfs::Theme& T = sfs::theme();
 	if (sfs::dark())
 		return {T.ink, T.inkSoft, nvgRGB(0x5A, 0x5A, 0x62), nvgRGB(0xA0, 0xA0, 0xA8), nvgRGB(0x2A, 0x2A, 0x2E),
-		        nvgRGB(0x4A, 0x4A, 0x50), nvgRGB(0x6A, 0x6A, 0x72)};
+		        nvgRGB(0x4A, 0x4A, 0x50), nvgRGB(0x6A, 0x6A, 0x72), nvgRGB(0x4E, 0x4E, 0x54)};
 	return {T.ink, T.inkSoft, nvgRGB(0xD8, 0xD8, 0xDE), nvgRGB(0x5A, 0x5A, 0x62), nvgRGB(0x4A, 0x4A, 0x52),
-	        nvgRGB(0xC4, 0xC4, 0xCC), nvgRGB(0x8A, 0x8A, 0x92)};
+	        nvgRGB(0xC4, 0xC4, 0xCC), nvgRGB(0x8A, 0x8A, 0x92), nvgRGB(0xB4, 0xB4, 0xBC)};
 }
 static const NVGcolor DP_HOT = nvgRGB(0xEC, 0x65, 0x2E);
+
+// ── the case in 3D (menu "Case drawing") ──
+// World units are metres: x across the case, y up, z out toward the nave. Each
+// division stands on its own chest, a stop's pipes in one row across it, and
+// every pipe is as long as its pitch makes it: an open pipe half a wavelength,
+// a stopped one a quarter. C side on the left, C# side on the right, the
+// largest at the outside, as on the flat drawing.
+static const float DP_YAW0 = -0.15f, DP_ELEV0 = 0.2f;
+static const float DP_YAW_MAX = 1.1f, DP_ELEV_MAX = 1.1f;
+enum { DP_OPEN, DP_CAPPED, DP_CHIMNEY, DP_WOOD, DP_CONE, DP_OBOE };
+
+// where each stop's row stands, front to back (by Stop, the mixture's first rank)
+static const float DP_ROW_Z[NSTOP] = {
+	-1.25f, 0.95f, -0.45f, 0.55f, 0.35f, 0.18f, -0.8f,      // Great
+	-2.75f, -2.25f, -2.45f, -2.0f, -3.05f, -3.4f,            // Swell
+	-1.4f, 0.05f, 0.75f, -0.6f};                             // Pedal
+static const float DP_CHEST_Y[NDIV] = {1.3f, 1.9f, 0.35f};  // where each division's toes stand
+static const float DP_SW_FRONT = -1.75f, DP_SW_BACK = -3.7f;  // the swell box
+
+// One pipe's shape from its pitch. Diameters halve on the 16th semitone (the
+// usual scale); a reed's resonator widens to its top.
+static void dpPipeDims(int stop, int fam, float f, int& shape, float& L, float& r, float& rt, float& foot) {
+	const float C = 343.f;
+	float s = 12.f * std::log2(f / 65.406f);
+	float sc = std::pow(2.f, -s / 16.f);
+	rt = 0.f;
+	switch (fam) {
+	case PRINCIPAL: shape = DP_OPEN; L = 0.94f * C / (2.f * f); r = 0.075f * sc; break;
+	case STRING: shape = DP_OPEN; L = 0.97f * C / (2.f * f); r = 0.042f * sc; break;
+	case STOPPED:
+		L = 0.95f * C / (4.f * f);
+		if (stop == SW_GEDACKT8) { shape = DP_CAPPED; r = 0.08f * sc; }
+		else { shape = DP_WOOD; r = 0.065f * sc; }
+		break;
+	case CHIMNEY: shape = DP_CHIMNEY; L = 0.95f * C / (4.f * f); r = 0.075f * sc; break;
+	case TRUMPET: shape = DP_CONE; L = 0.92f * C / (2.f * f); r = 0.014f * sc; rt = 0.075f * sc; break;
+	case POSAUNE: shape = DP_CONE; L = 0.92f * C / (2.f * f); r = 0.02f * sc; rt = 0.1f * sc; break;
+	default: shape = DP_OBOE; L = 0.55f * C / (2.f * f); r = 0.01f * sc; rt = 0.04f * sc; break;
+	}
+	r = std::max(r, 0.003f);
+	rt = std::max(rt, r);
+	if (shape == DP_WOOD) foot = 0.06f + 0.5f * r;
+	else if (shape == DP_CONE || shape == DP_OBOE) foot = 0.16f + 2.f * rt;
+	else foot = 0.14f + 4.f * r;
+	if (stop == GT_PRINCIPAL8 || stop == PD_OCTAVE8) foot *= 1.8f;   // the front pipes stand on long feet
+}
+
+struct Dp3Pipe { int rank, key, div, shape; float x, z, y0, yf, yt, r, rt, d; };
+struct Dp3Box { float x0, y0, z0, x1, y1, z1; };
+
+struct DpCam {
+	float ex = 0, ey = 0, ez = 0, rx = 1, rz = 0, ux = 0, uy = 1, uz = 0, fx = 0, fy = 0, fz = -1;
+	float k = 1.f, ox = 0.f, oy = 0.f;
+	void set(float yaw, float el, float tx, float ty, float tz, float D) {
+		float ce = std::cos(el);
+		ex = tx + D * std::sin(yaw) * ce; ey = ty + D * std::sin(el); ez = tz + D * std::cos(yaw) * ce;
+		fx = (tx - ex) / D; fy = (ty - ey) / D; fz = (tz - ez) / D;
+		float n = std::sqrt(fx * fx + fz * fz);
+		rx = -fz / n; rz = fx / n;
+		ux = -rz * fy; uy = rz * fx - rx * fz; uz = rx * fy;
+	}
+	float depth(float x, float y, float z) const { return (x - ex) * fx + (y - ey) * fy + (z - ez) * fz; }
+	Vec uv(float x, float y, float z) const {
+		float vx = x - ex, vy = y - ey, vz = z - ez;
+		float d = std::max(0.05f, vx * fx + vy * fy + vz * fz);
+		return Vec((vx * rx + vz * rz) / d, -(vx * ux + vy * uy + vz * uz) / d);
+	}
+	Vec p(float x, float y, float z) const { Vec q = uv(x, y, z); return Vec(ox + k * q.x, oy + k * q.y); }
+	bool facing(float nx, float ny, float nz, float x, float y, float z) const {
+		return nx * (ex - x) + ny * (ey - y) + nz * (ez - z) > 0.f;
+	}
+};
 
 struct DiapasonDisplay : OpaqueWidget {
 	Diapason* module = nullptr;
@@ -595,6 +676,8 @@ struct DiapasonDisplay : OpaqueWidget {
 	}
 	void onButton(const ButtonEvent& e) override {
 		if (!module || e.button != GLFW_MOUSE_BUTTON_LEFT) { OpaqueWidget::onButton(e); return; }
+		// in 3D a press only starts a drag that turns the case
+		if (module->view == 1) { if (e.action == GLFW_PRESS) e.consume(this); return; }
 		if (e.action == GLFW_PRESS) {
 			int d, k;
 			if (hit(e.pos, d, k)) { pressDiv = d; module->mouseKey[d] = k; e.consume(this); return; }
@@ -602,6 +685,17 @@ struct DiapasonDisplay : OpaqueWidget {
 		OpaqueWidget::onButton(e);
 	}
 	void onDragEnd(const DragEndEvent& e) override { release(); }
+	void onDragMove(const DragMoveEvent& e) override {
+		if (!module || module->view != 1 || e.button != GLFW_MOUSE_BUTTON_LEFT) return;
+		Vec d = e.mouseDelta.div(APP->scene->rackScroll->getZoom());
+		module->camYaw = clamp(module->camYaw - d.x * 0.008f, -DP_YAW_MAX, DP_YAW_MAX);
+		module->camElev = clamp(module->camElev + d.y * 0.006f, 0.f, DP_ELEV_MAX);
+	}
+	void onDoubleClick(const DoubleClickEvent& e) override {
+		if (!module || module->view != 1) return;
+		module->camYaw = DP_YAW0; module->camElev = DP_ELEV0;
+		e.consume(this);
+	}
 	void release() {
 		if (module && pressDiv >= 0) module->mouseKey[pressDiv] = -1;
 		pressDiv = -1;
@@ -642,14 +736,342 @@ struct DiapasonDisplay : OpaqueWidget {
 		}
 	}
 
-	void draw(const DrawArgs& args) override {
-		if (!module) { module = diapasonPreview(); draw(args); module = nullptr; return; }
-		if (!lastSize.equals(box.size) || rects.empty()) layout();
-		NVGcontext* vg = args.vg;
-		DpPal P = dpPal();
-		const diapason::Engine& E = module->eng;
-		float base = box.size.y - mm2px(4.2f);
 
+	// ------------------------------------------------------------ in 3D
+	std::vector<Dp3Pipe> p3;
+	std::vector<int> grp[4];          // pipes by chest: Great, Swell, Pedal C side, Pedal C# side
+	Dp3Box base[4];                   // each chest's case (the Swell's runs up to its box floor)
+	Dp3Box swBox;
+	float fl[4] = {};                 // the gallery floor: x0 x1 z0 z1
+	float tgt[3] = {};                // what the camera turns about
+	std::vector<float> fitPts;        // x y z triples the view is fitted to
+	bool built3 = false;
+
+	// largest at the outside: the C side runs in from the left to -xIn, the C#
+	// side in from the right to +xIn
+	static void dpColumns(const float* w, int lo, int hi, float xIn, float* x) {
+		float S[2] = {0.f, 0.f}, cum[2] = {0.f, 0.f};
+		for (int k = lo; k <= hi; k++) S[(k - 36) & 1] += w[k];
+		for (int k = lo; k <= hi; k++) {
+			int s = (k - 36) & 1;
+			x[k] = s == 0 ? -xIn - S[0] + cum[0] + 0.5f * w[k] : xIn + S[1] - cum[1] - 0.5f * w[k];
+			cum[s] += w[k];
+		}
+	}
+
+	void build3D(const diapason::Engine& E) {
+		struct T { int shape; float L, r, rt, foot; };
+		static T t[NRANK][128];
+		float colW[2][128] = {};
+		for (int rk = 0; rk < NRANK; rk++) {
+			const Rank& R = E.ranks[rk];
+			for (int k = std::max(diapason::Engine::compassLo(R.div), R.minKey); k <= diapason::Engine::compassHi(R.div); k++) {
+				T& q = t[rk][k];
+				dpPipeDims(R.stop, R.fam, keyHz(k) * R.ratio(k), q.shape, q.L, q.r, q.rt, q.foot);
+				if (R.div != PEDAL && R.ratio(k) >= 1.f)
+					colW[R.div][k] = std::max(colW[R.div][k], 2.f * std::max(q.r, q.rt) + 0.02f);
+			}
+		}
+		// On a manual chest every rank of 8' and above shares the key's channel;
+		// the Great's 16' and every pedal rank are set out by their own widths.
+		auto own = [&](const Rank& R) { return R.div == PEDAL || (R.mix < 0 && STOPS[R.stop].ratio < 1.f); };
+		static float xs[NRANK][128];
+		float shared[2][128];
+		for (int d = 0; d < 2; d++) dpColumns(colW[d], MAN_LO, MAN_HI, 0.06f, shared[d]);
+		float half[2] = {0.f, 0.f};
+		for (int pass = 0; pass < 2; pass++)          // the manuals first: the pedal stands outside them
+			for (int rk = 0; rk < NRANK; rk++) {
+				const Rank& R = E.ranks[rk];
+				if ((R.div == PEDAL) != (pass == 1)) continue;
+				int lo = diapason::Engine::compassLo(R.div), hi = diapason::Engine::compassHi(R.div);
+				if (own(R)) {
+					float w[128] = {};
+					for (int k = std::max(lo, R.minKey); k <= hi; k++) w[k] = 2.f * std::max(t[rk][k].r, t[rk][k].rt) + 0.03f;
+					float xIn = R.div == PEDAL ? std::max(half[0], half[1]) + 5.5f : 0.06f;
+					dpColumns(w, lo, hi, xIn, xs[rk]);
+				} else {
+					for (int k = lo; k <= hi; k++) xs[rk][k] = shared[R.div][k];
+				}
+				if (R.div != PEDAL)
+					for (int k = std::max(lo, R.minKey); k <= hi; k++)
+						half[R.div] = std::max(half[R.div], std::fabs(xs[rk][k]) + std::max(t[rk][k].r, t[rk][k].rt));
+			}
+		p3.clear();
+		for (int g = 0; g < 4; g++) grp[g].clear();
+		float ext[4][2] = {{1e9f, -1e9f}, {1e9f, -1e9f}, {1e9f, -1e9f}, {1e9f, -1e9f}};
+		float swTop = 0.f;
+		for (int rk = 0; rk < NRANK; rk++) {
+			const Rank& R = E.ranks[rk];
+			for (int k = std::max(diapason::Engine::compassLo(R.div), R.minKey); k <= diapason::Engine::compassHi(R.div); k++) {
+				const T& q = t[rk][k];
+				Dp3Pipe p;
+				p.rank = rk; p.key = k; p.div = R.div; p.shape = q.shape;
+				p.x = xs[rk][k];
+				p.z = DP_ROW_Z[R.stop] - (R.mix > 0 ? 0.12f * R.mix : 0.f);
+				p.y0 = DP_CHEST_Y[R.div]; p.yf = p.y0 + q.foot; p.yt = p.yf + q.L;
+				p.r = q.r; p.rt = q.rt; p.d = 0.f;
+				int g = R.div == PEDAL ? (p.x < 0.f ? 2 : 3) : R.div;
+				float rr = std::max(p.r, p.rt);
+				ext[g][0] = std::min(ext[g][0], p.x - rr); ext[g][1] = std::max(ext[g][1], p.x + rr);
+				if (R.div == SWELL) swTop = std::max(swTop, p.yt);
+				grp[g].push_back((int)p3.size());
+				p3.push_back(p);
+			}
+		}
+		base[0] = {ext[0][0] - 0.15f, 0.f, -1.5f, ext[0][1] + 0.15f, DP_CHEST_Y[GREAT], 1.15f};
+		base[1] = {ext[1][0] - 0.25f, 0.f, DP_SW_BACK, ext[1][1] + 0.25f, DP_CHEST_Y[SWELL] - 0.3f, DP_SW_FRONT};
+		swBox = {base[1].x0, base[1].y1, DP_SW_BACK, base[1].x1, swTop + 0.25f, DP_SW_FRONT};
+		base[2] = {ext[2][0] - 0.12f, 0.f, -1.85f, ext[2][1] + 0.12f, DP_CHEST_Y[PEDAL], 1.0f};
+		base[3] = {ext[3][0] - 0.12f, 0.f, -1.85f, ext[3][1] + 0.12f, DP_CHEST_Y[PEDAL], 1.0f};
+		fl[0] = base[2].x0 - 0.3f; fl[1] = base[3].x1 + 0.3f; fl[2] = DP_SW_BACK - 0.15f; fl[3] = 1.3f;
+		fitPts.clear();
+		auto pt = [&](float x, float y, float z) { fitPts.push_back(x); fitPts.push_back(y); fitPts.push_back(z); };
+		float yMax = 0.f;
+		for (const Dp3Pipe& p : p3) { pt(p.x, p.y0, p.z); pt(p.x, p.yt, p.z); yMax = std::max(yMax, p.yt); }
+		for (int i = 0; i < 4; i++) {
+			pt(fl[(i & 1)], 0.f, fl[2 + (i >> 1)]);
+		}
+		for (int b = 0; b < 5; b++) {
+			const Dp3Box& B = b < 4 ? base[b] : swBox;
+			for (int i = 0; i < 8; i++) pt(i & 1 ? B.x1 : B.x0, i & 2 ? B.y1 : B.y0, i & 4 ? B.z1 : B.z0);
+		}
+		tgt[0] = 0.5f * (fl[0] + fl[1]); tgt[1] = 0.45f * yMax; tgt[2] = 0.5f * (fl[2] + fl[3]);
+		built3 = true;
+	}
+
+	// how loud one pipe is speaking, 0 when it is silent
+	static float pipeLevel(const diapason::Engine& E, int rank, int key) {
+		int id = E.map[rank][key];
+		if (id < 0 || id >= MAXP) return 0.f;
+		const Pipe& P = E.pipes[id];
+		if (P.rank != rank || P.key != key) return 0.f;
+		return clamp(P.env, 0.f, 1.f);
+	}
+
+	static void poly(NVGcontext* vg, const Vec* v, int n) {
+		nvgBeginPath(vg);
+		nvgMoveTo(vg, v[0].x, v[0].y);
+		for (int i = 1; i < n; i++) nvgLineTo(vg, v[i].x, v[i].y);
+		nvgClosePath(vg);
+	}
+	// a box's faces that face the eye, filled
+	static void solidBox(NVGcontext* vg, const DpCam& c, const Dp3Box& b, NVGcolor top, NVGcolor front,
+	                     NVGcolor side, NVGcolor edge) {
+		float cx = 0.5f * (b.x0 + b.x1), cy = 0.5f * (b.y0 + b.y1), cz = 0.5f * (b.z0 + b.z1);
+		Vec v[4];
+		nvgStrokeColor(vg, edge); nvgStrokeWidth(vg, 0.6f);
+		auto face = [&](NVGcolor col) { poly(vg, v, 4); nvgFillColor(vg, col); nvgFill(vg); nvgStroke(vg); };
+		if (c.facing(0, 0, -1, cx, cy, b.z0)) {
+			v[0] = c.p(b.x0, b.y0, b.z0); v[1] = c.p(b.x1, b.y0, b.z0); v[2] = c.p(b.x1, b.y1, b.z0); v[3] = c.p(b.x0, b.y1, b.z0);
+			face(front);
+		}
+		if (c.facing(-1, 0, 0, b.x0, cy, cz)) {
+			v[0] = c.p(b.x0, b.y0, b.z0); v[1] = c.p(b.x0, b.y0, b.z1); v[2] = c.p(b.x0, b.y1, b.z1); v[3] = c.p(b.x0, b.y1, b.z0);
+			face(side);
+		}
+		if (c.facing(1, 0, 0, b.x1, cy, cz)) {
+			v[0] = c.p(b.x1, b.y0, b.z0); v[1] = c.p(b.x1, b.y0, b.z1); v[2] = c.p(b.x1, b.y1, b.z1); v[3] = c.p(b.x1, b.y1, b.z0);
+			face(side);
+		}
+		if (c.facing(0, 0, 1, cx, cy, b.z1)) {
+			v[0] = c.p(b.x0, b.y0, b.z1); v[1] = c.p(b.x1, b.y0, b.z1); v[2] = c.p(b.x1, b.y1, b.z1); v[3] = c.p(b.x0, b.y1, b.z1);
+			face(front);
+		}
+		if (c.facing(0, 1, 0, cx, b.y1, cz)) {
+			v[0] = c.p(b.x0, b.y1, b.z0); v[1] = c.p(b.x1, b.y1, b.z0); v[2] = c.p(b.x1, b.y1, b.z1); v[3] = c.p(b.x0, b.y1, b.z1);
+			face(top);
+		}
+	}
+
+	void pipe3(NVGcontext* vg, const DpCam& c, const Dp3Pipe& q, float lvl, const DpPal& P) {
+		float hx = c.ex - q.x, hz = c.ez - q.z, hn = std::max(1e-3f, std::sqrt(hx * hx + hz * hz));
+		hx /= hn; hz /= hn;
+		float vx = -hz, vz = hx;   // across the pipe as the eye sees it
+		auto at = [&](float y, float r, float s) { return c.p(q.x + s * r * vx, y, q.z + s * r * vz); };
+		float rr = std::max(q.r, q.rt), ym = 0.5f * (q.yf + q.yt);
+		float wpx = at(ym, rr, 1.f).minus(at(ym, rr, -1.f)).norm();
+		NVGcolor edge = nvgLerpRGBA(P.pipeEdge, DP_HOT, 0.6f * lvl);
+		if (wpx < 1.3f) {
+			Vec a = c.p(q.x, q.y0, q.z), b = c.p(q.x, q.yt, q.z);
+			nvgBeginPath(vg); nvgMoveTo(vg, a.x, a.y); nvgLineTo(vg, b.x, b.y);
+			nvgStrokeColor(vg, nvgLerpRGBA(P.pipeEdge, DP_HOT, lvl)); nvgStrokeWidth(vg, std::max(0.5f, wpx));
+			nvgStroke(vg);
+			return;
+		}
+		nvgStrokeColor(vg, edge); nvgStrokeWidth(vg, 0.5f);
+		if (q.shape == DP_WOOD) { woodPipe(vg, c, q, lvl, P); return; }
+		NVGcolor fill = nvgLerpRGBA(P.pipe, DP_HOT, lvl);
+		NVGcolor dark = nvgLerpRGBA(P.pipeEdge, DP_HOT, 0.5f * lvl);
+		Vec v[6];
+		auto frustum = [&](float ya, float ra, float yb, float rb, NVGcolor col) {
+			v[0] = at(ya, ra, -1.f); v[1] = at(yb, rb, -1.f); v[2] = at(yb, rb, 1.f); v[3] = at(ya, ra, 1.f);
+			poly(vg, v, 4); nvgFillColor(vg, col); nvgFill(vg); nvgStroke(vg);
+		};
+		auto rim = [&](float y, float r, NVGcolor col) {
+			if (c.ey <= y) return;
+			Vec m = c.p(q.x, y, q.z);
+			float a = at(y, r, 1.f).minus(m).norm();
+			float b = std::fabs(c.p(q.x + r * hx, y, q.z + r * hz).y - m.y);
+			nvgBeginPath(vg); nvgEllipse(vg, m.x, m.y, a, std::max(0.3f, b));
+			nvgFillColor(vg, col); nvgFill(vg); nvgStroke(vg);
+		};
+		bool reed = q.shape == DP_CONE || q.shape == DP_OBOE;
+		if (reed) {
+			// the boot, then the resonator from its top
+			float rb = std::max(1.6f * q.r, 0.45f * q.rt), yk = q.y0 + 0.45f * (q.yf - q.y0);
+			v[0] = at(q.y0, 0.15f * rb, -1.f); v[1] = at(yk, rb, -1.f); v[2] = at(q.yf, rb, -1.f);
+			v[3] = at(q.yf, rb, 1.f); v[4] = at(yk, rb, 1.f); v[5] = at(q.y0, 0.15f * rb, 1.f);
+			poly(vg, v, 6); nvgFillColor(vg, fill); nvgFill(vg); nvgStroke(vg);
+			if (q.shape == DP_CONE) {
+				frustum(q.yf, q.r, q.yt, q.rt, fill);
+				rim(q.yt, q.rt, dark);
+			} else {
+				float yb = q.yt - 0.15f * (q.yt - q.yf);
+				frustum(q.yf, q.r, yb, q.rt, fill);
+				frustum(yb, q.rt, q.yt, 1.5f * q.rt, fill);
+				rim(q.yt, 1.5f * q.rt, dark);
+			}
+			return;
+		}
+		// a flue pipe: foot and body in one outline
+		v[0] = at(q.y0, 0.15f * q.r, -1.f); v[1] = at(q.yf, q.r, -1.f); v[2] = at(q.yt, q.r, -1.f);
+		v[3] = at(q.yt, q.r, 1.f); v[4] = at(q.yf, q.r, 1.f); v[5] = at(q.y0, 0.15f * q.r, 1.f);
+		poly(vg, v, 6); nvgFillColor(vg, fill); nvgFill(vg); nvgStroke(vg);
+		// the mouth, on the side toward the nave
+		if (wpx > 3.f && c.ez > q.z) {
+			float sa = std::sin(0.55f) * q.r, ca = std::cos(0.55f) * q.r, mh = 0.7f * q.r;
+			v[0] = c.p(q.x - sa, q.yf, q.z + ca); v[1] = c.p(q.x + sa, q.yf, q.z + ca);
+			v[2] = c.p(q.x + sa, q.yf + mh, q.z + ca); v[3] = c.p(q.x - sa, q.yf + mh, q.z + ca);
+			poly(vg, v, 4); nvgFillColor(vg, dark); nvgFill(vg);
+		}
+		if (q.shape == DP_OPEN) { rim(q.yt, q.r, dark); return; }
+		// a stopped pipe's cap, and a Rohrflöte's chimney through it
+		float ch = std::max(0.01f, 0.8f * q.r);
+		frustum(q.yt - ch, 1.08f * q.r, q.yt, 1.08f * q.r, dark);
+		rim(q.yt, 1.08f * q.r, dark);
+		if (q.shape == DP_CHIMNEY) {
+			float L = q.yt - q.yf;
+			frustum(q.yt, 0.3f * q.r, q.yt + 0.22f * L, 0.3f * q.r, fill);
+			rim(q.yt + 0.22f * L, 0.3f * q.r, dark);
+		}
+	}
+
+	// a square wooden pipe: a short foot block, then the body, the mouth cut in its front
+	void woodPipe(NVGcontext* vg, const DpCam& c, const Dp3Pipe& q, float lvl, const DpPal& P) {
+		NVGcolor f = nvgLerpRGBA(P.wood, DP_HOT, lvl);
+		NVGcolor side = nvgLerpRGBA(f, P.pipeEdge, 0.3f), top = nvgLerpRGBA(f, nvgRGB(0xFF, 0xFF, 0xFF), 0.25f);
+		NVGcolor edge = nvgLerpRGBA(P.pipeEdge, DP_HOT, 0.6f * lvl);
+		float fr = 0.45f * q.r;
+		solidBox(vg, c, {q.x - fr, q.y0, q.z - fr, q.x + fr, q.yf, q.z + fr}, top, side, side, edge);
+		Dp3Box b = {q.x - q.r, q.yf, q.z - 1.25f * q.r, q.x + q.r, q.yt, q.z + 1.25f * q.r};
+		solidBox(vg, c, b, top, f, side, edge);
+		if (c.ez > b.z1) {
+			Vec v[4];
+			float mh = 0.8f * q.r;
+			v[0] = c.p(b.x0 + 0.15f * q.r, q.yf, b.z1); v[1] = c.p(b.x1 - 0.15f * q.r, q.yf, b.z1);
+			v[2] = c.p(b.x1 - 0.15f * q.r, q.yf + mh, b.z1); v[3] = c.p(b.x0 + 0.15f * q.r, q.yf + mh, b.z1);
+			poly(vg, v, 4); nvgFillColor(vg, nvgLerpRGBA(P.pipeEdge, DP_HOT, 0.5f * lvl)); nvgFill(vg);
+		}
+	}
+
+	void draw3D(NVGcontext* vg, const DpPal& P, float W, float H) {
+		Diapason* m = module;
+		const diapason::Engine& E = m->eng;
+		if (!built3) build3D(E);
+		DpCam c;
+		c.set(m->camYaw, m->camElev, tgt[0], tgt[1], tgt[2], 1.8f * (fl[1] - fl[0]));
+		float u0 = 1e9f, u1 = -1e9f, v0 = 1e9f, v1 = -1e9f;
+		for (size_t i = 0; i + 2 < fitPts.size(); i += 3) {
+			Vec q = c.uv(fitPts[i], fitPts[i + 1], fitPts[i + 2]);
+			u0 = std::min(u0, q.x); u1 = std::max(u1, q.x); v0 = std::min(v0, q.y); v1 = std::max(v1, q.y);
+		}
+		float pad = mm2px(1.2f);
+		c.k = std::min((W - 2.f * pad) / std::max(1e-4f, u1 - u0), (H - 2.f * pad) / std::max(1e-4f, v1 - v0));
+		c.ox = 0.5f * W - c.k * 0.5f * (u0 + u1);
+		c.oy = 0.5f * H - c.k * 0.5f * (v0 + v1);
+
+		// the gallery floor
+		Vec v[4] = {c.p(fl[0], 0.f, fl[2]), c.p(fl[1], 0.f, fl[2]), c.p(fl[1], 0.f, fl[3]), c.p(fl[0], 0.f, fl[3])};
+		poly(vg, v, 4);
+		nvgFillColor(vg, nvgTransRGBAf(P.slat, 0.45f)); nvgFill(vg);
+		nvgStrokeColor(vg, P.impost); nvgStrokeWidth(vg, 0.7f); nvgStroke(vg);
+
+		// the chests, farthest first, each with its pipes
+		NVGcolor caseTop = P.slat, caseFront = P.impost, caseSide = nvgLerpRGBA(P.impost, P.box, 0.3f);
+		int ord[4] = {0, 1, 2, 3};
+		float gd[4];
+		for (int g = 0; g < 4; g++)
+			gd[g] = c.depth(0.5f * (base[g].x0 + base[g].x1), 0.5f * (base[g].y0 + base[g].y1), 0.5f * (base[g].z0 + base[g].z1));
+		std::sort(ord, ord + 4, [&](int a, int b) { return gd[a] > gd[b]; });
+		static std::vector<std::pair<float, int>> list;
+		for (int oi = 0; oi < 4; oi++) {
+			int g = ord[oi];
+			solidBox(vg, c, base[g], caseTop, caseFront, caseSide, P.pipeEdge);
+			if (g == 1) swellInside(vg, c, P);
+			list.clear();
+			for (int i : grp[g]) {
+				const Dp3Pipe& q = p3[i];
+				list.push_back({c.depth(q.x, 0.5f * (q.y0 + q.yt), q.z), i});
+			}
+			std::sort(list.begin(), list.end(), [](const std::pair<float, int>& a, const std::pair<float, int>& b) { return a.first > b.first; });
+			for (auto& e : list) {
+				const Dp3Pipe& q = p3[e.second];
+				pipe3(vg, c, q, pipeLevel(E, q.rank, q.key), P);
+			}
+			if (g == 1) swellFront(vg, c, P, m->curSwell);
+		}
+	}
+
+	// the swell box seen through its near walls: the walls whose inside faces
+	// the eye are drawn, the others are left as edges so the pipes show
+	void swellInside(NVGcontext* vg, const DpCam& c, const DpPal& P) {
+		const Dp3Box& b = swBox;
+		float cx = 0.5f * (b.x0 + b.x1), cy = 0.5f * (b.y0 + b.y1), cz = 0.5f * (b.z0 + b.z1);
+		NVGcolor in = nvgTransRGBAf(nvgLerpRGBA(P.slat, P.impost, 0.5f), 0.9f);
+		Vec v[4];
+		auto wall = [&]() { poly(vg, v, 4); nvgFillColor(vg, in); nvgFill(vg); };
+		if (!c.facing(0, 0, -1, cx, cy, b.z0)) {
+			v[0] = c.p(b.x0, b.y0, b.z0); v[1] = c.p(b.x1, b.y0, b.z0); v[2] = c.p(b.x1, b.y1, b.z0); v[3] = c.p(b.x0, b.y1, b.z0);
+			wall();
+		}
+		if (!c.facing(-1, 0, 0, b.x0, cy, cz)) {
+			v[0] = c.p(b.x0, b.y0, b.z0); v[1] = c.p(b.x0, b.y0, b.z1); v[2] = c.p(b.x0, b.y1, b.z1); v[3] = c.p(b.x0, b.y1, b.z0);
+			wall();
+		}
+		if (!c.facing(1, 0, 0, b.x1, cy, cz)) {
+			v[0] = c.p(b.x1, b.y0, b.z0); v[1] = c.p(b.x1, b.y0, b.z1); v[2] = c.p(b.x1, b.y1, b.z1); v[3] = c.p(b.x1, b.y1, b.z0);
+			wall();
+		}
+	}
+	// the box's edges, and the shutters across its front, open as far as the swell pedal
+	void swellFront(NVGcontext* vg, const DpCam& c, const DpPal& P, float open) {
+		const Dp3Box& b = swBox;
+		int NS = std::max(4, (int)std::lround((b.y1 - b.y0) / 0.3f));
+		float h = (b.y1 - b.y0) / NS, th = open * 1.3f;
+		float dy = 0.5f * h * std::cos(th), dz = 0.5f * h * std::sin(th);
+		Vec v[4];
+		nvgStrokeColor(vg, P.box); nvgStrokeWidth(vg, 0.5f);
+		for (int s = 0; s < NS; s++) {
+			float yc = b.y0 + (s + 0.5f) * h;
+			v[0] = c.p(b.x0, yc + dy, b.z1 + dz); v[1] = c.p(b.x1, yc + dy, b.z1 + dz);
+			v[2] = c.p(b.x1, yc - dy, b.z1 - dz); v[3] = c.p(b.x0, yc - dy, b.z1 - dz);
+			poly(vg, v, 4); nvgFillColor(vg, nvgTransRGBAf(P.slat, 0.95f)); nvgFill(vg); nvgStroke(vg);
+		}
+		// the twelve edges
+		nvgBeginPath(vg);
+		for (int i = 0; i < 12; i++) {
+			int axis = i / 4, a = i & 1, bb = (i >> 1) & 1;
+			float x0 = axis == 0 ? b.x0 : (a ? b.x1 : b.x0), x1 = axis == 0 ? b.x1 : x0;
+			float y0 = axis == 1 ? b.y0 : (axis == 0 ? (a ? b.y1 : b.y0) : (bb ? b.y1 : b.y0)), y1 = axis == 1 ? b.y1 : y0;
+			float z0 = axis == 2 ? b.z0 : (bb ? b.z1 : b.z0), z1 = axis == 2 ? b.z1 : z0;
+			Vec p0 = c.p(x0, y0, z0), p1 = c.p(x1, y1, z1);
+			nvgMoveTo(vg, p0.x, p0.y); nvgLineTo(vg, p1.x, p1.y);
+		}
+		nvgStrokeColor(vg, P.box); nvgStrokeWidth(vg, 0.9f); nvgStroke(vg);
+	}
+
+	void drawFront(NVGcontext* vg, const DpPal& P, float base) {
+		const diapason::Engine& E = module->eng;
 		// the impost every division stands on
 		nvgBeginPath(vg);
 		nvgRect(vg, 0.f, base, box.size.x, mm2px(1.1f));
@@ -675,6 +1097,18 @@ struct DiapasonDisplay : OpaqueWidget {
 		}
 		for (const PipeRect& p : rects)
 			if (p.div != SWELL) drawPipe(vg, p.r, E.keyLevel[p.div][p.key], P);
+	}
+
+	void draw(const DrawArgs& args) override {
+		if (!module) { module = diapasonPreview(); draw(args); module = nullptr; return; }
+		if (!lastSize.equals(box.size) || rects.empty()) layout();
+		NVGcontext* vg = args.vg;
+		DpPal P = dpPal();
+		const diapason::Engine& E = module->eng;
+		float base = box.size.y - mm2px(4.2f);
+
+		if (module->view == 1) draw3D(vg, P, box.size.x, base);
+		else drawFront(vg, P, base);
 
 		// the division names and their wind
 		std::shared_ptr<Font> font = sfs::panelFont();
@@ -692,7 +1126,7 @@ struct DiapasonDisplay : OpaqueWidget {
 		for (char& c : rn) c = (char)std::toupper((unsigned char)c);
 		nvgText(vg, W - tw * 0.5f, ty, rn.c_str(), NULL);
 		nvgText(vg, tw + gap + bw * 0.5f, ty, wind(SWELL).c_str(), NULL);
-		nvgText(vg, W - tw - gap - bw * 0.5f, ty, string::f("BOX %.0f%% OPEN", 100.f * open).c_str(), NULL);
+		nvgText(vg, W - tw - gap - bw * 0.5f, ty, string::f("BOX %.0f%% OPEN", 100.f * module->curSwell).c_str(), NULL);
 		nvgText(vg, W * 0.5f, ty, wind(GREAT).c_str(), NULL);
 	}
 };
@@ -845,7 +1279,9 @@ struct DiapasonWidget : ModuleWidget {
 		menu->addChild(new MenuSeparator);
 		menu->addChild(createMenuLabel("SET stores the stops drawn now in the current piston"));
 		menu->addChild(createMenuItem("Restore the factory pistons", "", [=]() { m->loadFactory(); }));
-		menu->addChild(createMenuLabel("Click a pipe on the case to play it"));
+		menu->addChild(createIndexPtrSubmenuItem("Case drawing",
+			{"Front (click a pipe to play it)", "In 3D (drag to turn it, double-click to reset; the default)"}, &m->view));
+		if (m->view == 0) menu->addChild(createMenuLabel("Click a pipe on the case to play it"));
 	}
 };
 
