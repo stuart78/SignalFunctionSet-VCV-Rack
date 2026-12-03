@@ -307,19 +307,23 @@ A dual sample looper inspired by Steve Reich's phase compositions. Two loops pla
 
 **[Play on signalfunctionset.com →](https://signalfunctionset.com/projects/play)**
 
-A polyphonic multisample player. Loads an `.sfz` or DecentSampler `.dspreset` instrument and plays it back with up to 16 voices, with velocity layers, round-robins, loops, and per-note tuning. It's the other half of [Record](#record): load what you captured and play it. It also reads a practical SFZ subset, so simple third-party libraries work too. Play is 16HP.
+A polyphonic multisample player. Loads an `.sfz` or DecentSampler `.dspreset` instrument and plays up to 16 notes at once, with velocity layers and crossfades, layered samples, round-robins, loops, and per-note tuning. It's the other half of [Record](#record): load what you captured and play it. It also reads a practical SFZ subset, so many third-party libraries work too. Play is 12HP.
 
 **Features:**
-- **16-voice polyphony**: one voice per V/OCT + GATE cable channel. A mono cable broadcasts to all voices, so a single velocity cable applies to the whole chord.
-- **SFZ subset**: `sample`, `lokey`/`hikey`/`key`, `pitch_keycenter`, `lovel`/`hivel`, `tune`, `volume`, `loop_mode`/`loop_start`/`loop_end`, `default_path`, `seq_length`/`seq_position`; note-name or numeric keys, cascading global → group → region.
-- **DecentSampler**: `.dspreset` parsing with the convention-correct accumulating tuning/volume, loops, and round-robins mapped onto the same engine.
-- **Gate-controlled duration**: note-off releases the voice by default; a "One-shot (play through)" option lets drums run to their natural end.
+- **16-note polyphony**: one note per V/OCT + GATE cable channel, each sounding every region that matches it. A mono cable broadcasts to all voices, so a single velocity cable applies to the whole chord.
+- **SFZ**: key and velocity mapping, velocity curves and crossfades, round-robins and random takes, envelopes, loops and loop crossfades, hi-hat groups, libraries split across files with `#include`, and samples carried inside the `.sfz` itself.
+- **Pitch follows V/OCT** while a note is held: glides, vibrato and pitches between the keys.
+- **DecentSampler**: `.dspreset`, `.dsbundle` and `.dslibrary`, with loops and round-robins.
+- **The instrument's own controls**: CTRL A and CTRL B, each with polyphonic CV, turn any two of the SFZ controllers or DecentSampler knobs the instrument has. The rest are sliders in the menu.
+- **Articulations**: keyswitched libraries show the articulation in use, chosen on the screen, by a note or by CV.
+- **Store instruments in the patch** (menu, off by default): the patch carries its own copy of the instruments and opens on a computer that does not have them.
+- **Gate-controlled duration**: note-off releases the note by default, by the instrument's own envelope. Samples marked `one_shot`, or any with the "One-shot (play through)" option, run to their natural end.
 - **Loop modes**: `loop_continuous` keeps wrapping through the release, so the note fades out inside the loop. `loop_sustain` (and DecentSampler's `loopMode="sustain"`) only loops while the note is held: at note-off the voice leaves the loop when it next reaches `loop_end` and plays the recorded tail (the string ringing off, the room) under the release envelope.
 - **Multiple instruments**: keep several loaded and select with the INSTR knob or CV.
-- **Playable display**: 88-key map (mapped = blue, playing = cyan) or a 12×8 Push-style pad grid with three layouts; tap a pad to audition the instrument with nothing patched.
+- **Playable display**: the list of loaded instruments, or a 12×8 pad grid with three layouts (mapped notes blue, playing notes cyan). Click a pad to hear the instrument with nothing patched.
 
-**Controls:** Instr, Level.
-**Inputs:** V/Oct (poly), Gate (poly), Vel (poly), Instr CV (poly), Level CV (poly).
+**Controls:** Instr, Level, Ctrl A, Ctrl B.
+**Inputs:** V/Oct (poly), Gate (poly), Vel (poly), Instr CV (poly), Level CV (poly), Ctrl A CV (poly), Ctrl B CV (poly).
 **Outputs:** L / R.
 
 See [docs/play-manual.md](docs/play-manual.md) for the full manual.

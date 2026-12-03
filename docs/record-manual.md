@@ -84,7 +84,7 @@ Files are written on the GUI thread when the sweep completes, so recording never
 
 ## Loops
 
-With **Loop this instrument** on, Record finds a loop point in each capture: a start around 40% in and an end between 68–93%, both on positive zero-crossings, choosing the end that minimises the seam error over a 256-sample window. Those points are written as `loop_start` / `loop_end` in the SFZ, and Play will loop the sample for as long as the note is held.
+With **Loop this instrument** on, Record finds a loop point in each capture: a start around 40% in and an end between 68–93%, both on positive zero-crossings, choosing the end that minimises the seam error over a 256-sample window. Those points are written as `loop_start` / `loop_end` in the SFZ, and Play will loop the sample for as long as the note is held. `loop_end` names the last frame of the loop, as the format defines it. Files Record wrote before version 2.28 name the frame after it, which Play allows for.
 
 This works well on steady, sustained material: pads, strings, drones. It's less reliable on anything that evolves through the note, where there may be no honest loop point to find. For one-shots (drums, plucks, bells), leave it off.
 

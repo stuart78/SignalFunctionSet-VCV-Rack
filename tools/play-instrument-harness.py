@@ -34,24 +34,27 @@ def main():
         sys.exit(__doc__)
     src = open(PLAY).read()
 
-    region_struct = slice_between(src, "struct SfzRegion {", "struct Instrument {", "SfzRegion")
-    vel_gain      = slice_between(src, "static inline float playVelGain", "struct Instrument {", "playVelGain")
+    region_struct = slice_between(src, "// ─── An instrument's own controls", "struct Instrument {", "SfzRegion")
+    vel_gain      = slice_between(src, "// One side of a crossfade at", "struct Instrument {", "playXfade + playVelGain")
     instrument    = slice_between(src, "struct Instrument {", "// ─── SFZ parsing", "Instrument")
     parsers       = slice_between(src, "static void sfzStripComments", "// A .dsbundle is a folder holding", "parsers")
-    decode        = slice_between(src, "static int16_t* playDecodeFile", "// ─── Module ───", "decoder + loader")
-    voice_struct  = slice_between(src, "\tstruct Voice {", "\tVoice voices[PLAY_MAX_VOICES];", "Voice")
-    note_on       = slice_between(src, "\tvoid noteOn(int chan, int note, int vel) {",
-                                  "\tvoid process(const ProcessArgs& args)", "noteOn + resolveEnv")
+    decode        = slice_between(src, "struct WavLoop {", "// ─── Module ───", "decoder + loader")
+    voice_struct  = slice_between(src, "\tstruct Voice {", "\tVoice voices[PLAY_POOL];", "Voice")
+    note_on       = slice_between(src, "\tstruct Layer { int reg; float gain, rank; };",
+                                  "\tvoid process(const ProcessArgs& args)", "pickLayers + noteOn + resolveEnv")
     render        = slice_between(src, "\t\tfloat outL = 0.f, outR = 0.f;",
                                   "\t\t// -- output --", "voice render")
 
-    # SfzRegion carries only the struct; playVelGain sits between it and Instrument.
-    region_struct = region_struct[:region_struct.find("// Velocity → gain")]
+    # SfzRegion carries only the struct; the gain functions sit between it and Instrument.
+    region_struct = region_struct[:region_struct.find("// One side of a crossfade at")]
 
     shim = r"""
 #include <string>
 #include <vector>
 #include <map>
+#include <set>
+#include <memory>
+#include <cstdarg>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -67,6 +70,7 @@ def main():
 #define DR_FLAC_IMPLEMENTATION
 #include "dr_flac.h"
 
+#define WARN(...) (fprintf(stderr, __VA_ARGS__), fprintf(stderr, "\\n"))
 namespace rack {
 
 template<typename T> static T clamp(T x, T a, T b) { return x < a ? a : (x > b ? b : x); }
@@ -74,6 +78,9 @@ template<typename T> static T clamp(T x, T a, T b) { return x < a ? a : (x > b ?
 namespace string {
 static std::string lowercase(const std::string& s) {
     std::string r = s; for (char& c : r) c = tolower((unsigned char)c); return r;
+}
+static std::string f(const char* fmt, ...) {
+    char b[1024]; va_list a; va_start(a, fmt); vsnprintf(b, sizeof(b), fmt, a); va_end(a); return b;
 }
 }
 
@@ -84,6 +91,7 @@ static std::string getStem(const std::string& p) { std::string f = getFilename(p
 static std::string getExtension(const std::string& p) { std::string f = getFilename(p); size_t i = f.rfind('.'); return i == std::string::npos ? "" : f.substr(i); }
 static std::string join(const std::string& a, const std::string& b) { return a.empty() ? b : a + "/" + b; }
 static bool isDirectory(const std::string& p) { struct stat st; return ::stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode); }
+static bool isFile(const std::string& p) { struct stat st; return ::stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode); }
 static std::vector<std::string> getEntries(const std::string& d, int depth = 0) {
     (void)depth; std::vector<std::string> out; DIR* dp = ::opendir(d.c_str()); if (!dp) return out;
     while (struct dirent* e = ::readdir(dp)) { std::string n = e->d_name; if (n != "." && n != "..") out.push_back(join(d, n)); }
@@ -91,7 +99,10 @@ static std::vector<std::string> getEntries(const std::string& d, int depth = 0) 
 }
 }
 
-static const int PLAY_MAX_VOICES = 16;
+static const int PLAY_POOL = 64;
+static const int PLAY_LAYERS = 16;
+static const int GRID_UI_CHAN = 100;
+static const char* PLAY_NOTES[12] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
 static float HARNESS_SR = 48000.f;
 struct EngineShim { float getSampleRate() { return HARNESS_SR; } };
 struct AppShim { EngineShim e; EngineShim* engine = &e; };
@@ -109,17 +120,29 @@ static AppShim appShim;
 
 struct PlayEngine {
 %s
-    Voice voices[PLAY_MAX_VOICES];
+    Voice voices[PLAY_POOL];
+    uint32_t noteId = 0;
     std::vector<Instrument> instruments;
     int curInstrument = 0;
-    int rrCounter = 0;
+    uint32_t rng = 0x9E3779B9u;
+    int lastTake[65] = {};
     bool oneShot = false;
     enum EnvMode { ENV_OFF, ENV_SFZ, ENV_DEFAULT };
     int envMode = ENV_OFF;
+    bool envExact = true;
+    // the controls stay where the instrument starts, apart from a keyswitch
+    void setCtl(int instr, int c, float v) { instruments[instr].ctls[c].val = v; }
+    PlayCtlSrc ctlSrc(int instr, int) {
+        PlayCtlSrc s; s.in = &instruments[instr];
+        s.neutral = s.in->allSilent;
+        for (const PlayCtl& c : s.in->ctls) s.neutral = s.neutral && c.val == c.def;
+        return s;
+    }
 
 %s
     // one sample of the voice mixer, lifted out of process()
     void renderOne(float& L, float& R) {
+        const float ctlK = 0.f;
 %s
         L = outL; R = outR;
     }
@@ -174,6 +197,17 @@ int main(int argc, char** argv) {
 
         // Play a note in the middle of the mapped range and measure the output.
         int note = (lo >= 0) ? (lo + hi) / 2 : 60;
+        // What consecutive notes sound: the regions played together, the round-robin
+        // turning, and both sides of the stereo image.
+        for (int k = 0; k < 4; k++) {
+            for (auto& v : eng.voices) v.active = false;
+            eng.noteOn(0, note, 100);
+            std::string regs; int nv = 0;
+            for (auto& v : eng.voices) if (v.active) { nv++; regs += string::f(" %d", v.reg); }
+            float pl = 0, pr = 0;
+            for (int i = 0; i < (int)(HARNESS_SR * 0.3f); i++) { float L = 0, R = 0; eng.renderOne(L, R); pl = std::max(pl, std::fabs(L)); pr = std::max(pr, std::fabs(R)); }
+            printf("    hit %d   : %d region(s) together, peak L %.3f R %.3f  [%s ]\n", k + 1, nv, pl, pr, regs.substr(0, 60).c_str());
+        }
         int silent = 0, played = 0;
         for (int pass = 0; pass < 2; pass++) {
             for (auto& v : eng.voices) v.active = false;
