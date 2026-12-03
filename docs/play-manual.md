@@ -6,7 +6,7 @@ Play is a **polyphonic multisample player**. It loads an `.sfz` or a DecentSampl
 
 It's the other half of [Record](record-manual.md): load what Record captured and play it. But it isn't limited to that. It reads a practical subset of SFZ, so simple third-party SFZ libraries and DecentSampler presets work too.
 
-Play is 12HP. (It was 16HP before version 2.28, so a patch made then opens with a gap beside it.)
+Play is 12HP. (It was 16HP before version 2.27.2, so a patch made then opens with a gap beside it.)
 
 ## Loading an instrument
 
@@ -40,7 +40,7 @@ By default a patch saves only where its instruments are, so it needs the same fi
 Polyphony comes from the V/OCT and GATE cable channels. Patch a polyphonic sequencer and you get one note per channel, up to 16. A **mono** cable broadcasts to all voices, so a single velocity cable applies to the whole chord rather than leaving voices 2+ silent.
 
 Voices are pitched by resampling: the ratio is derived from the note's distance from the region's `pitch_keycenter`, plus any `tune`, plus the sample rate difference. 
-**V/OCT moves a held note** (context menu, on in a new module): glides, vibrato and pitches between the keys all work, on every layer of the note. It stops following when the gate falls, so a sequencer moving on does not bend the release. Samples set to play at one pitch (drums, usually) are not bent. Off, V/OCT is rounded to a semitone and read once as the note starts, which is how Play worked before version 2.28 and how patches from before still work.
+**V/OCT moves a held note** (context menu, on in a new module): glides, vibrato and pitches between the keys all work, on every layer of the note. It stops following when the gate falls, so a sequencer moving on does not bend the release. Samples set to play at one pitch (drums, usually) are not bent. Off, V/OCT is rounded to a semitone and read once as the note starts, which is how Play worked before version 2.27.2 and how patches from before still work.
 
 **Amp envelope** (context menu):
 
@@ -48,7 +48,7 @@ Voices are pitched by resampling: the ratio is derived from the note's distance 
 - **Off**: always the 2 ms attack and 30 ms release.
 - **Default ADSR**: a 5 ms attack and a 200 ms release.
 
-A patch from before version 2.28 keeps the envelope it was saved with. If it used the instrument's own, it also keeps the longer times Play gave them then, until you choose an envelope again.
+A patch from before version 2.27.2 keeps the envelope it was saved with. If it used the instrument's own, it also keeps the longer times Play gave them then, until you choose an envelope again.
 
 ## Note-off behaviour
 
@@ -123,7 +123,7 @@ Regions with a round-robin position take turns instead. Each counts the notes th
 
 Record writes `seq_length` / `seq_position` when you capture with round-robins enabled.
 
-Before version 2.28 Play sounded only one region per note and alternated between the ones that matched, so instruments with layered samples sound fuller, and can be louder, in patches made before then.
+Before version 2.27.2 Play sounded only one region per note and alternated between the ones that matched, so instruments with layered samples sound fuller, and can be louder, in patches made before then.
 
 ## Patch ideas
 
