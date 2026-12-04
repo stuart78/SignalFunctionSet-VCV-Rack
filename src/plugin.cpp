@@ -65,6 +65,7 @@ void init(Plugin* p) {
 	p->addModel(modelCanopy);
 	p->addModel(modelWheel);
 	p->addModel(modelPole);
+	p->addModel(modelStray);
 	p->addModel(modelGaramut);
 	p->addModel(modelBattery);
 	p->addModel(modelWake);
