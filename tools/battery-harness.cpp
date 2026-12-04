@@ -285,6 +285,39 @@ int main() {
 		check(a2 == 16 && h2 == 4, string::f("x2 plays 16 steps in 8 clocks (%d), /2 plays 4 (%d)", a2, h2));
 	}
 
+	printf("== accents ==\n");
+	{
+		Rig r;
+		r.fill(0, 4); r.fill(1, 4);
+		r.lane(0).st[1].acc = true; r.lane(0).st[1].ratch = 3;
+		r.lane(1).st[2].acc = true; r.lane(1).st[2].route = 1.f;
+		int rise[16] = {}, bad = 0, only[4] = {}; bool was[16] = {};
+		for (int i = 0; i < 12; i++) {
+			r.m.inputs[Battery::CLOCK_INPUT].setVoltage(10.f);
+			for (int k = 0; k < PER; k++) {
+				if (k == 48) r.m.inputs[Battery::CLOCK_INPUT].setVoltage(0.f);
+				r.run(1);
+				for (int c = 0; c < 16; c++) {
+					bool a = r.m.outputs[Battery::ACC_OUTPUT].getVoltage(c) > 5.f, g = r.m.outputs[Battery::GATE_OUTPUT].getVoltage(c) > 5.f;
+					bool want = g && ((c == 0 && i % 4 == 1) || (c == 9 && i % 4 == 2));
+					bool split = r.m.outputs[c < 8 ? Battery::A_ACC_OUTPUT : Battery::B_ACC_OUTPUT].getVoltage(c & 7) > 5.f;
+					if (a != want || split != a) bad++;
+					if (a && !was[c]) { rise[c]++; only[i % 4]++; }
+					was[c] = a;
+				}
+			}
+		}
+		check(bad == 0, "ACCENT is high exactly while the gate of an accented hit is, on that hit's channel, and A and B split it");
+		check(rise[0] >= 7 && rise[9] == 3 && only[0] == 0 && only[3] == 0,
+		      string::f("every ratchet of an accented step is accented (%d on channel 1), and a step routed to B accents channel 10 (%d)", rise[0], rise[9]));
+		check(r.m.outputs[Battery::ACC_OUTPUT].getChannels() == 16 && r.m.outputs[Battery::B_ACC_OUTPUT].getChannels() == 8, "16 channels on ALL, 8 on A and B");
+		std::vector<BtTemplate> T = btLoadTemplates("res/patterns/drum-patterns-v2.json");
+		int na = 0, loud = 0;
+		for (const BtTemplate& t : T) for (const BtPattern& p : t.roles) for (int l = 0; l < BT_L; l++) for (int i = 0; i < BT_S; i++)
+			if (p.lane[l].st[i].acc) { na++; loud += p.lane[l].st[i].vel == 1.f && p.lane[l].st[i].on; }
+		check(na > 0 && loud == na, string::f("Fill's accents come across (%d steps, all at full velocity as before)", na));
+	}
+
 	printf("== patterns ==\n");
 	{
 		Rig r;
@@ -422,7 +455,7 @@ int main() {
 		Rig r;
 		r.fill(3, 24);
 		r.lane(3).mode = BT_SERIAL; r.lane(3).div = 8;
-		r.lane(3).st[5].vel = 0.4f; r.lane(3).st[6].chance = 0.3f; r.lane(3).st[7].route = 0.7f; r.lane(3).st[8].ratch = 3;
+		r.lane(3).st[5].vel = 0.4f; r.lane(3).st[6].chance = 0.3f; r.lane(3).st[7].route = 0.7f; r.lane(3).st[8].ratch = 3; r.lane(3).st[9].acc = true;
 		r.m.noteB[3] = -12.f; r.m.mute[5] = true;
 		json_t* j = r.m.dataToJson();
 		Rig q;
@@ -431,7 +464,7 @@ int main() {
 		const BtLane& a = q.lane(3);
 		check(a.len == 24 && a.mode == BT_SERIAL && a.div == 8 && a.st[23].on && !a.st[24].on
 		      && std::fabs(a.st[5].vel - 0.4f) < 1e-6f && std::fabs(a.st[6].chance - 0.3f) < 1e-6f
-		      && std::fabs(a.st[7].route - 0.7f) < 1e-6f && a.st[8].ratch == 3
+		      && std::fabs(a.st[7].route - 0.7f) < 1e-6f && a.st[8].ratch == 3 && a.st[9].acc && !a.st[10].acc
 		      && q.m.noteB[3] == -12.f && q.m.mute[5], "every step and lane setting round-trips");
 	}
 
@@ -443,14 +476,14 @@ int main() {
 		b.pat[2].lane[6].len = 40;
 		for (int c = 0; c < 16; c++) {
 			BtStep& s = b.pat[2].lane[c % BT_L].st[c];
-			s.on = true; s.vel = 0.1f * (c % 9); s.chance = 0.5f; s.route = 0.25f; s.ratch = 1 + c % 4;
+			s.on = true; s.vel = 0.1f * (c % 9); s.chance = 0.5f; s.route = 0.25f; s.ratch = 1 + c % 4; s.acc = c % 3 == 0;
 		}
 		b.duplicatePage(2, 0, 1);
 		bool same = true;
 		for (int l = 0; l < BT_L; l++)
 			for (int c = 0; c < 16; c++) {
 				const BtStep &a = b.pat[2].lane[l].st[c], &d = b.pat[2].lane[l].st[16 + c];
-				same &= a.on == d.on && a.vel == d.vel && a.chance == d.chance && a.route == d.route && a.ratch == d.ratch;
+				same &= a.on == d.on && a.vel == d.vel && a.chance == d.chance && a.route == d.route && a.ratch == d.ratch && a.acc == d.acc;
 			}
 		check(same, "duplicating page 1 copies every field of every step onto page 2");
 		check(b.pat[2].lane[0].len == 32 && b.pat[2].lane[5].len == 12 && b.pat[2].lane[6].len == 40,

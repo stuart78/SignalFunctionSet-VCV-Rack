@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="172.72mm" height="128.5mm" viewBox="0 0 172.72 128.5">
 <rect width="172.72" height="128.5" fill="#f0f0f0"/>
   <g id="PanelArt">
-    <rect x="104.14" y="82.55" width="63.50" height="44.45" rx="1.35" fill="#1a1a1a"/>
+    <rect x="104.14" y="80.01" width="63.50" height="46.99" rx="1.35" fill="#1a1a1a"/>
     <rect x="5.08" y="10.16" width="162.56" height="68.58" rx="1.27" fill="#1a1a32"/>
     <g id="Logo" transform="translate(153.310 6.350) scale(0.084667) translate(-1331 -75)">
       <path d="M1331 90.0028H1336V85.0019H1341V95.0037H1346V80.0009H1351V100.005H1356V75H1361V100.005H1366V85.0019H1371V95.0037H1376V90.0028H1381" stroke="#4A4A4A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
@@ -36,12 +36,15 @@
     <circle cx="76.20" cy="120.65" r="3.02" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
     <circle cx="86.36" cy="120.65" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
     <circle cx="111.76" cy="120.65" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
-    <circle cx="137.16" cy="92.71" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
-    <circle cx="147.32" cy="92.71" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
-    <circle cx="157.48" cy="92.71" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
-    <circle cx="137.16" cy="106.68" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
-    <circle cx="147.32" cy="106.68" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
-    <circle cx="157.48" cy="106.68" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
+    <circle cx="137.16" cy="90.17" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
+    <circle cx="147.32" cy="90.17" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
+    <circle cx="157.48" cy="90.17" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
+    <circle cx="137.16" cy="100.33" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
+    <circle cx="147.32" cy="100.33" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
+    <circle cx="157.48" cy="100.33" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
+    <circle cx="137.16" cy="110.49" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
+    <circle cx="147.32" cy="110.49" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
+    <circle cx="157.48" cy="110.49" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
     <circle cx="137.16" cy="120.65" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
     <circle cx="147.32" cy="120.65" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
     <circle cx="157.48" cy="120.65" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>

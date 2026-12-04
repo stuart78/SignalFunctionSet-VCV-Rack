@@ -1,11 +1,11 @@
 // =============================================================================
 // Battery: a polyphonic drum sequencer, eight lanes by up to 64 steps.
 //
-// Each lane is one instrument. Each step has on/off, velocity, a chance that it
-// plays, a ratchet (1 to 4 hits inside the step) and a ROUTE: the chance the
+// Each lane is one instrument. Each step has on/off, velocity, an accent (a
+// second gate beside the hit's own, on the ACCENT outs), a chance that it plays, a ratchet (1 to 4 hits inside the step) and a ROUTE: the chance the
 // hit goes to the lane's B channel instead of its A channel. A lane's A channel
 // is its index and its B channel is its index + 8, so lane 1 plays channel 1 or
-// channel 9 on the 16-channel GATE/VEL/V/OCT outs. The A and B outs carry the
+// channel 9 on the 16-channel GATE/VEL/ACCENT/V/OCT outs. The A and B outs carry the
 // same thing split in two 8-channel cables, so each side can drive its own Kit
 // without a splitter.
 //
@@ -82,6 +82,7 @@ struct BtStep {
 	float chance = 1.f;
 	float route = 0.f;      // chance of the B channel
 	int ratch = 1;
+	bool acc = false;       // also sends a gate on the ACCENT outs
 };
 
 struct BtLane {
@@ -113,7 +114,7 @@ static inline int btPeriod(int mode, int len) {
 // ── templates, from Fill's bank ─────────────────────────────────────────────
 // Fill's grids are in the same lane order (kick, snare, closed hat, open hat,
 // low tom, high tom, clap, bell) and carry what a Battery step does: `v` is
-// velocity n/9, `a` an accent (taken as full velocity), `p` a chance n/9 and
+// velocity n/9, `a` an accent (taken as full velocity and a Battery accent), `p` a chance n/9 and
 // `r` a ratchet (capped at 4 here). A set's variations are sparse, main, lift
 // and fill, which can be loaded into patterns 1 to 4. Fill's swing has no
 // counterpart here: swing the clock instead (Meter swings each output).
@@ -167,7 +168,7 @@ static bool btParseGrid(json_t* p, BtPattern& out) {
 			BtStep& st = ln.st[i];
 			st.on = true; any = true;
 			st.vel = (v[i] - '0') / 9.f;
-			if (a && (int)std::strlen(a) > i && a[i] == 'A') st.vel = 1.f;
+			if (a && (int)std::strlen(a) > i && a[i] == 'A') { st.vel = 1.f; st.acc = true; }
 			if (pr && (int)std::strlen(pr) > i && pr[i] >= '1' && pr[i] <= '9') st.chance = (pr[i] - '0') / 9.f;
 			if (r && (int)std::strlen(r) > i && r[i] >= '2' && r[i] <= '9') st.ratch = std::min(BT_MAXR, r[i] - '0');
 		}
@@ -230,7 +231,8 @@ struct Battery : Module {
 	enum InputId { CLOCK_INPUT, BAR_INPUT, RUN_INPUT, RESET_INPUT, PATTERN_INPUT, NEXT_INPUT,
 	               BIAS_INPUT, LOCK_INPUT, NEW_INPUT, MUTE_INPUT, INPUTS_LEN };
 	enum OutputId { GATE_OUTPUT, VEL_OUTPUT, VOCT_OUTPUT, A_GATE_OUTPUT, A_VEL_OUTPUT, A_VOCT_OUTPUT,
-	                B_GATE_OUTPUT, B_VEL_OUTPUT, B_VOCT_OUTPUT, EOC_OUTPUT, OUTPUTS_LEN };
+	                B_GATE_OUTPUT, B_VEL_OUTPUT, B_VOCT_OUTPUT, EOC_OUTPUT,
+	                ACC_OUTPUT, A_ACC_OUTPUT, B_ACC_OUTPUT, OUTPUTS_LEN };   // appended
 	enum LightId { RUN_LIGHT, LOCK_LIGHT, LIGHTS_LEN };
 
 	BtPattern pat[BT_P];
@@ -272,6 +274,7 @@ struct Battery : Module {
 		bool live = false;
 		int side = 0, ratch = 1, sub = 0;
 		float vel = 0.f;
+		bool acc = false;
 		// for the screen
 		int64_t fireT = -100000;
 		int fireSide = 0;
@@ -283,6 +286,7 @@ struct Battery : Module {
 	dsp::PulseGenerator gatePulse[16], eocPulse;
 	float gapT[16] = {}, gapLen[16] = {};   // a retrigger's low gap, and the gate after it
 	float velOut[16] = {};
+	bool accOut[16] = {};        // the channel's present hit is accented
 	float barWait = 0.f;         // a BAR that came before its clock waits this long for it
 
 	// menu, saved
@@ -332,6 +336,9 @@ struct Battery : Module {
 		configOutput(B_GATE_OUTPUT, "B gate (8 channels)");
 		configOutput(B_VEL_OUTPUT, "B velocity (8 channels)");
 		configOutput(B_VOCT_OUTPUT, "B pitch (8 channels)");
+		configOutput(ACC_OUTPUT, "Accent gate (16 channels, high with the gate of an accented hit)");
+		configOutput(A_ACC_OUTPUT, "A accent gate (8 channels)");
+		configOutput(B_ACC_OUTPUT, "B accent gate (8 channels)");
 		configOutput(EOC_OUTPUT, "End of cycle (the longest lane wraps, or the pattern changes)");
 		for (int l = 0; l < BT_L; l++) { noteA[l] = (float)l; noteB[l] = (float)(l + 8); }
 		seed = random::u32();
@@ -500,6 +507,7 @@ struct Battery : Module {
 		float route = clamp(st.route + bias, 0.f, 1.f);
 		r.side = btUnit(btHash(seed, lu, BK_ROUTE, pu, iu)) < route ? 1 : 0;
 		r.vel = st.vel;
+		r.acc = st.acc;
 		r.ratch = clamp(st.ratch, 1, BT_MAXR);
 		r.sub = 0;
 		r.live = true;
@@ -527,6 +535,7 @@ struct Battery : Module {
 		if (gatePulse[c].remaining > 0.f) { gatePulse[c].reset(); gapT[c] = 0.001f; gapLen[c] = g; }
 		else gatePulse[c].trigger(g);
 		velOut[c] = 10.f * r.vel;
+		accOut[c] = r.acc;
 		r.fireT = now; r.fireSide = r.side;
 	}
 
@@ -630,6 +639,9 @@ struct Battery : Module {
 		outputs[GATE_OUTPUT].setChannels(16);
 		outputs[VEL_OUTPUT].setChannels(16);
 		outputs[VOCT_OUTPUT].setChannels(16);
+		outputs[ACC_OUTPUT].setChannels(16);
+		outputs[A_ACC_OUTPUT].setChannels(8);
+		outputs[B_ACC_OUTPUT].setChannels(8);
 		for (int o = A_GATE_OUTPUT; o <= B_VOCT_OUTPUT; o++) outputs[o].setChannels(8);
 		for (int c = 0; c < 16; c++) {
 			if (gapT[c] > 0.f) { gapT[c] -= dt; if (gapT[c] <= 0.f) gatePulse[c].trigger(gapLen[c]); }
@@ -639,6 +651,9 @@ struct Battery : Module {
 			outputs[GATE_OUTPUT].setVoltage(g, c);
 			outputs[VEL_OUTPUT].setVoltage(v, c);
 			outputs[VOCT_OUTPUT].setVoltage(n, c);
+			float ac = accOut[c] ? g : 0.f;
+			outputs[ACC_OUTPUT].setVoltage(ac, c);
+			outputs[c < 8 ? A_ACC_OUTPUT : B_ACC_OUTPUT].setVoltage(ac, c & 7);
 			int side = c < 8 ? 0 : 3, ch = c & 7;
 			outputs[A_GATE_OUTPUT + side].setVoltage(g, ch);
 			outputs[A_VEL_OUTPUT + side].setVoltage(v, ch);
@@ -707,16 +722,19 @@ struct Battery : Module {
 				json_object_set_new(jl, "len", json_integer(ln.len));
 				json_object_set_new(jl, "mode", json_integer(ln.mode));
 				json_object_set_new(jl, "div", json_integer(ln.div));
-				std::string on, ra;
-				bool anyV = false, anyC = false, anyR = false, anyX = false;
+				std::string on, ra, ac;
+				bool anyV = false, anyC = false, anyR = false, anyX = false, anyA = false;
 				for (int i = 0; i < BT_S; i++) {
 					const BtStep& s = ln.st[i];
 					on += s.on ? '1' : '0';
 					ra += (char)('0' + clamp(s.ratch, 1, BT_MAXR));
+					ac += s.acc ? '1' : '0';
+					anyA |= s.acc;
 					anyV |= s.vel != BT_VEL0; anyC |= s.chance != 1.f; anyR |= s.route != 0.f; anyX |= s.ratch != 1;
 				}
 				json_object_set_new(jl, "on", json_string(on.c_str()));
 				if (anyX) json_object_set_new(jl, "ratch", json_string(ra.c_str()));
+				if (anyA) json_object_set_new(jl, "acc", json_string(ac.c_str()));
 				auto arr = [&](const char* key, float BtStep::*f) {
 					json_t* a = json_array();
 					for (int i = 0; i < BT_S; i++) json_array_append_new(a, json_real(ln.st[i].*f));
@@ -776,6 +794,10 @@ struct Battery : Module {
 						const char* s = json_string_value(j);
 						for (int i = 0; s && i < BT_S && s[i]; i++) ln.st[i].ratch = clamp(s[i] - '0', 1, BT_MAXR);
 					}
+					if (json_t* j = json_object_get(jl, "acc")) {
+						const char* s = json_string_value(j);
+						for (int i = 0; s && i < BT_S && s[i]; i++) ln.st[i].acc = s[i] == '1';
+					}
 					auto arr = [&](const char* key, float BtStep::*f, float lo, float hi) {
 						json_t* a = json_object_get(jl, key);
 						if (!a) return;
@@ -809,7 +831,7 @@ struct Battery : Module {
 		if (json_t* j = json_object_get(r, "resetOnRun")) resetOnRun = json_boolean_value(j);
 		if (json_t* j = json_object_get(r, "switchNow")) switchNow = json_boolean_value(j);
 		if (json_t* j = json_object_get(r, "editPattern")) editPattern = clamp((int)json_integer_value(j), 0, BT_P - 1);
-		if (json_t* j = json_object_get(r, "tab")) tab = clamp((int)json_integer_value(j), 0, 4);
+		if (json_t* j = json_object_get(r, "tab")) tab = clamp((int)json_integer_value(j), 0, 5);
 		if (json_t* j = json_object_get(r, "page")) page = clamp((int)json_integer_value(j), 0, BT_NPAGE - 1);
 		if (json_t* j = json_object_get(r, "viewFollow")) viewFollow = json_boolean_value(j);
 	}
@@ -821,10 +843,12 @@ struct Battery : Module {
 // cells, length / order / rate), then the patterns along the foot.
 // =============================================================================
 static const float BT_SW = 162.56f, BT_SH = 68.58f;   // the screen, mm
-enum BtTab { BT_TAB_STEP, BT_TAB_VEL, BT_TAB_CHANCE, BT_TAB_ROUTE, BT_TAB_RATCH, BT_NTAB };
-static const char* BT_TAB_NAME[BT_NTAB] = {"STEP", "VEL", "CHANCE", "ROUTE", "RATCH"};
+enum BtTab { BT_TAB_STEP, BT_TAB_VEL, BT_TAB_CHANCE, BT_TAB_ROUTE, BT_TAB_RATCH, BT_TAB_ACC, BT_NTAB };
+// (the open tab is saved by its number, so ACCENT has the last one and is drawn third)
+static const int BT_TAB_ORDER[BT_NTAB] = {BT_TAB_STEP, BT_TAB_VEL, BT_TAB_ACC, BT_TAB_CHANCE, BT_TAB_ROUTE, BT_TAB_RATCH};
+static const char* BT_TAB_NAME[BT_NTAB] = {"STEP", "VEL", "CHANCE", "ROUTE", "RATCH", "ACCENT"};
 
-static const float BT_TAB_X = 2.5f, BT_TAB_W = 14.f, BT_TAB_GAP = 1.f, BT_TAB_Y = 1.6f, BT_TAB_H = 5.f;
+static const float BT_TAB_X = 2.5f, BT_TAB_W = 12.f, BT_TAB_GAP = 1.f, BT_TAB_Y = 1.6f, BT_TAB_H = 5.f;
 static const float BT_PG_X = 84.f, BT_PG_W = 6.f, BT_PG_P = 7.f;
 static const float BT_GRID_Y = 9.0f, BT_LANE_P = 6.3f, BT_CELL_H = 5.3f;
 static const float BT_NUM_X = 2.5f, BT_NUM_W = 6.5f;
@@ -876,7 +900,7 @@ struct BatteryDisplay : OpaqueWidget {
 		if (p.y < BT_TAB_Y || p.y > BT_TAB_Y + BT_TAB_H) return -1;
 		for (int t = 0; t < BT_NTAB; t++) {
 			float x = BT_TAB_X + t * (BT_TAB_W + BT_TAB_GAP);
-			if (p.x >= x && p.x <= x + BT_TAB_W) return t;
+			if (p.x >= x && p.x <= x + BT_TAB_W) return BT_TAB_ORDER[t];
 		}
 		return -1;
 	}
@@ -918,6 +942,9 @@ struct BatteryDisplay : OpaqueWidget {
 	void hold() { holdUntil = system::getTime() + 5.0; }
 
 	BtLane& laneOf(int l) { return module->pat[module->editPattern].lane[l]; }
+
+	// accenting an empty step turns it on, as in Beat; clearing leaves it on
+	static void setAccent(BtStep& s, bool on) { s.acc = on; if (on) s.on = true; }
 
 	void setValue(BtStep& s, float v) {
 		switch (module->tab) {
@@ -1088,6 +1115,11 @@ struct BatteryDisplay : OpaqueWidget {
 			st.on = paintState;
 			drag = D_PAINT;
 		}
+		else if (m->tab == BT_TAB_ACC) {
+			paintState = !(st.on && st.acc);
+			setAccent(st, paintState);
+			drag = D_PAINT;
+		}
 		else {
 			setValue(st, cellFrac(p, l));
 			dragVal = getValue(st);
@@ -1117,7 +1149,10 @@ struct BatteryDisplay : OpaqueWidget {
 				int l = hitLane(p), c = hitCol(p);
 				if (l >= 0 && c >= 0) {
 					int s = m->page * BT_PAGE + c;
-					if (s < laneOf(l).len) laneOf(l).st[s].on = paintState;
+					if (s < laneOf(l).len) {
+						if (m->tab == BT_TAB_ACC) setAccent(laneOf(l).st[s], paintState);
+						else laneOf(l).st[s].on = paintState;
+					}
 				}
 				break;
 			}
@@ -1197,9 +1232,9 @@ struct BatteryDisplay : OpaqueWidget {
 		// tabs and pages
 		for (int t = 0; t < BT_NTAB; t++) {
 			float x = BT_TAB_X + t * (BT_TAB_W + BT_TAB_GAP);
-			bool sel = t == m->tab;
+			bool sel = BT_TAB_ORDER[t] == m->tab;
 			rect(vg, x, BT_TAB_Y, BT_TAB_W, BT_TAB_H, sel ? sfs::SCREEN_DEEP : off);
-			if (hasFont) text(vg, x + BT_TAB_W / 2, BT_TAB_Y + BT_TAB_H / 2, BT_TAB_NAME[t],
+			if (hasFont) text(vg, x + BT_TAB_W / 2, BT_TAB_Y + BT_TAB_H / 2, BT_TAB_NAME[BT_TAB_ORDER[t]],
 			                  sel ? sfs::SCREEN_TEXT : sfs::SCREEN_DIM, NVG_ALIGN_CENTER | middle, sfs::TYPE_SCREEN_SMALL);
 		}
 		for (int g = 0; g < BT_NPAGE; g++) {
@@ -1257,6 +1292,9 @@ struct BatteryDisplay : OpaqueWidget {
 						for (int k = 0; k < st.ratch; k++)
 							rect(vg, x + 0.8f + k * 1.2f, y + BT_CELL_H - 1.1f, 0.7f, 0.6f, sfs::SCREEN_TEXT, 0.f);
 				}
+				else if (m->tab == BT_TAB_ACC) {
+					rect(vg, x, y, BT_CELL_W, BT_CELL_H, st.acc ? BT_A_COL : nvgTransRGBAf(BT_A_COL, 0.35f));
+				}
 				else if (m->tab == BT_TAB_ROUTE) {
 					float hb = BT_CELL_H * st.route;
 					rect(vg, x, y, BT_CELL_W, BT_CELL_H, base);
@@ -1275,6 +1313,14 @@ struct BatteryDisplay : OpaqueWidget {
 					float v = m->tab == BT_TAB_VEL ? st.vel : st.chance;
 					rect(vg, x, y, BT_CELL_W, BT_CELL_H, nvgTransRGBAf(BT_A_COL, 0.3f));
 					rect(vg, x, y + BT_CELL_H * (1.f - v), BT_CELL_W, BT_CELL_H * v, BT_A_COL, 0.f);
+				}
+				// an accent is a ring, as on Beat's screen
+				if (st.on && st.acc && (m->tab == BT_TAB_STEP || m->tab == BT_TAB_ACC)) {
+					nvgBeginPath(vg);
+					nvgCircle(vg, (x + 0.5f * BT_CELL_W) * s, (y + 0.5f * BT_CELL_H) * s, 1.25f * s);
+					nvgStrokeColor(vg, nvgTransRGBAf(sfs::SCREEN_TEXT, m->tab == BT_TAB_ACC ? 1.f : 0.75f));
+					nvgStrokeWidth(vg, 0.4f * s);
+					nvgStroke(vg);
 				}
 				// the playhead
 				if (showPlay && r.pos == si) {
@@ -1328,7 +1374,7 @@ struct BatteryDisplay : OpaqueWidget {
 // =============================================================================
 // Panel: 34HP, code-drawn until the Figma pass. The screen across the top;
 // under it three groups of pot/button-and-jack pairs (transport, patterns,
-// randomness) and the outputs on a plate as a grid: GATE, VEL and V/OCT rows
+// randomness) and the outputs on a plate as a grid: GATE, VEL, ACCENT and V/OCT rows
 // by ALL (16 channels), A and B (8 each) columns, with EOC beside them.
 // =============================================================================
 static const float BT_SX = 5.08f, BT_SY = 10.16f;
@@ -1336,6 +1382,7 @@ static const float BT_Y1 = 92.71f, BT_Y2 = 106.68f, BT_Y3 = 120.65f;
 static const float BT_GX[6] = {10.16f, 20.32f, 43.18f, 53.34f, 76.2f, 86.36f};
 static const float BT_DIV1 = 31.75f, BT_DIV2 = 64.77f;
 static const float BT_OX[3] = {137.16f, 147.32f, 157.48f};
+static const float BT_OY[4] = {90.17f, 100.33f, 110.49f, 120.65f};
 static const float BT_EOC_X = 111.76f;
 static const float BT_ROWLBL_X = 131.6f;
 
@@ -1394,21 +1441,25 @@ struct BatteryWidget : ModuleWidget {
 		// outputs
 		addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(BT_EOC_X, BT_Y3)), module, Battery::EOC_OUTPUT));
 		lbl->jackOnPlate(BT_EOC_X, BT_Y3, "EOC");
-		addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(BT_OX[0], BT_Y1)), module, Battery::GATE_OUTPUT));
-		addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(BT_OX[1], BT_Y1)), module, Battery::A_GATE_OUTPUT));
-		addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(BT_OX[2], BT_Y1)), module, Battery::B_GATE_OUTPUT));
-		addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(BT_OX[0], BT_Y2)), module, Battery::VEL_OUTPUT));
-		addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(BT_OX[1], BT_Y2)), module, Battery::A_VEL_OUTPUT));
-		addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(BT_OX[2], BT_Y2)), module, Battery::B_VEL_OUTPUT));
-		addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(BT_OX[0], BT_Y3)), module, Battery::VOCT_OUTPUT));
-		addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(BT_OX[1], BT_Y3)), module, Battery::A_VOCT_OUTPUT));
-		addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(BT_OX[2], BT_Y3)), module, Battery::B_VOCT_OUTPUT));
-		lbl->jackOnPlate(BT_OX[0], BT_Y1, "ALL");
-		lbl->jackOnPlate(BT_OX[1], BT_Y1, "A");
-		lbl->jackOnPlate(BT_OX[2], BT_Y1, "B");
-		lbl->add(BT_ROWLBL_X, BT_Y1 + 0.83f, "GATE", sfs::PanelLabels::ON_PLATE, NVG_ALIGN_RIGHT);
-		lbl->add(BT_ROWLBL_X, BT_Y2 + 0.83f, "VEL", sfs::PanelLabels::ON_PLATE, NVG_ALIGN_RIGHT);
-		lbl->add(BT_ROWLBL_X, BT_Y3 + 0.83f, "V/OCT", sfs::PanelLabels::ON_PLATE, NVG_ALIGN_RIGHT);
+		addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(BT_OX[0], BT_OY[0])), module, Battery::GATE_OUTPUT));
+		addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(BT_OX[1], BT_OY[0])), module, Battery::A_GATE_OUTPUT));
+		addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(BT_OX[2], BT_OY[0])), module, Battery::B_GATE_OUTPUT));
+		addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(BT_OX[0], BT_OY[1])), module, Battery::VEL_OUTPUT));
+		addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(BT_OX[1], BT_OY[1])), module, Battery::A_VEL_OUTPUT));
+		addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(BT_OX[2], BT_OY[1])), module, Battery::B_VEL_OUTPUT));
+		addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(BT_OX[0], BT_OY[2])), module, Battery::ACC_OUTPUT));
+		addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(BT_OX[1], BT_OY[2])), module, Battery::A_ACC_OUTPUT));
+		addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(BT_OX[2], BT_OY[2])), module, Battery::B_ACC_OUTPUT));
+		addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(BT_OX[0], BT_OY[3])), module, Battery::VOCT_OUTPUT));
+		addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(BT_OX[1], BT_OY[3])), module, Battery::A_VOCT_OUTPUT));
+		addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(BT_OX[2], BT_OY[3])), module, Battery::B_VOCT_OUTPUT));
+		lbl->jackOnPlate(BT_OX[0], BT_OY[0], "ALL");
+		lbl->jackOnPlate(BT_OX[1], BT_OY[0], "A");
+		lbl->jackOnPlate(BT_OX[2], BT_OY[0], "B");
+		lbl->add(BT_ROWLBL_X, BT_OY[0] + 0.83f, "GATE", sfs::PanelLabels::ON_PLATE, NVG_ALIGN_RIGHT);
+		lbl->add(BT_ROWLBL_X, BT_OY[1] + 0.83f, "VEL", sfs::PanelLabels::ON_PLATE, NVG_ALIGN_RIGHT);
+		lbl->add(BT_ROWLBL_X, BT_OY[2] + 0.83f, "ACCENT", sfs::PanelLabels::ON_PLATE, NVG_ALIGN_RIGHT);
+		lbl->add(BT_ROWLBL_X, BT_OY[3] + 0.83f, "V/OCT", sfs::PanelLabels::ON_PLATE, NVG_ALIGN_RIGHT);
 	}
 
 	void appendContextMenu(Menu* menu) override {
@@ -1457,7 +1508,7 @@ struct BatteryWidget : ModuleWidget {
 		menu->addChild(createBoolPtrMenuItem("Reset when RUN starts", "", &m->resetOnRun));
 		menu->addChild(createBoolPtrMenuItem("Screen follows the playing pattern and page", "", &m->viewFollow));
 		menu->addChild(new MenuSeparator);
-		menu->addChild(createMenuLabel("Click a step to turn it on or off; in VEL, CHANCE, ROUTE and RATCH drag it up or down"));
+		menu->addChild(createMenuLabel("Click a step to turn it on or off (in ACCENT, to accent it); in VEL, CHANCE, ROUTE and RATCH drag it up or down"));
 		menu->addChild(createMenuLabel("Shift-click a step to end the lane there; right-click a lane or a page tab for its menu"));
 		menu->addChild(createMenuLabel("Click a pattern to edit it, double-click to play it next"));
 	}

@@ -16,7 +16,7 @@ tom, high tom, clap, bell) and describe the same things a step holds:
 | Fill | Battery |
 |------|---------|
 | `v` 1 to 9 | velocity n/9 |
-| `a` accent | velocity 1 |
+| `a` accent | velocity 1, and an accent |
 | `p` 1 to 9 | chance n/9 |
 | `r` 2 to 8 | ratchet, capped at 4 |
 
@@ -40,6 +40,7 @@ left out with a log line.
 |--------|-------------|---------|--------------|
 | on     | on/off      | off     | Whether the step plays at all |
 | VEL    | 0 to 1      | 0.8     | Held on the VEL out, 0 to 10 V |
+| ACCENT | on/off      | off     | Whether the hit also sends a gate on the ACCENT outs |
 | CHANCE | 0 to 1      | 1       | The chance the step plays when the lane reaches it |
 | ROUTE  | 0 to 1      | 0       | The chance a played step goes to the lane's B channel instead of its A channel |
 | RATCH  | 1 to 4      | 1       | Hits inside the step, evenly spaced |
@@ -47,10 +48,18 @@ left out with a log line.
 CHANCE is drawn first. If the step plays, ROUTE is drawn once for the whole
 step, so every ratchet of one step lands on the same channel.
 
+ACCENT (2026-12, asked for by a user who missed it from Beat) is a gate beside
+the hit's own: the ACCENT out is high exactly while the GATE out is high for an
+accented hit, on the same channel, so an accent on a step that CHANCE drops is
+not sent and one that ROUTE sends to B is sent on B. Every ratchet of an
+accented step is accented. It does not change the velocity. It has its own row
+of outputs rather than sharing V/OCT's jacks through a menu item, so both can be
+patched; the outputs are appended to the enum, so saved cables are unaffected.
+
 ## Channels
 
-Lane N plays channel N (A) or channel N + 8 (B) of the 16-channel GATE, VEL
-and V/OCT outs. The A and B outs carry the same signals split into two
+Lane N plays channel N (A) or channel N + 8 (B) of the 16-channel GATE, VEL,
+ACCENT and V/OCT outs. The A and B outs carry the same signals split into two
 8-channel cables, because Kit reads channel N as instrument N and has eight
 instruments: a 16-channel cable into one Kit would lose the B side. With the
 split outs, A drives one Kit and B drives another.
@@ -130,8 +139,10 @@ a half-step gate from the old tempo is still open.
 
 ## The screen
 
-Five tabs choose what a click edits: STEP (on/off, drag to paint), VEL,
-CHANCE, ROUTE and RATCH (click or drag up and down in a cell). In the STEP
+Six tabs choose what a click edits: STEP (on/off, drag to paint), ACCENT
+(on/off, drag to paint; accenting an empty step turns it on), and VEL, CHANCE,
+ROUTE and RATCH (click or drag up and down in a cell). An accent is drawn as a
+ring in the STEP and ACCENT tabs, as on Beat. In the STEP
 tab a step is drawn blue (A) below and green (B) above in proportion to its
 ROUTE, dimmer the lower its CHANCE, with a tick per ratchet. Shift-click a
 step to end the lane there.
@@ -156,7 +167,7 @@ being played, and holds where a click put it for 5 seconds.
 
 `tools/battery-harness.cpp` compiles the module against libRack and checks
 that a new module is blank, that every template reads with its grid's length and Fill's ratchets, every play order, serialist's shuffles, CHANCE and ROUTE rates, BIAS, LOCK
-and NEW, saving a locked pass, ratchets, lane rates, copying and duplicating pages, pattern changes on the
+and NEW, saving a locked pass, ratchets, accents, lane rates, copying and duplicating pages, pattern changes on the
 longest lane and on BAR (early and on time), NEXT, EOC, the channel layout,
 MUTE, RUN, RESET, the retrigger gap, saving, and cost: 0.29% of an M4 core
 with eight lanes playing.
