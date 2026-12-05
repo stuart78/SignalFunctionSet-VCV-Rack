@@ -1,6 +1,6 @@
 # Stray: a stereo delay that reads from more than one place
 
-Hidden module, 16HP, built 2026-12-03 in `src/stray.cpp`. Harness: `tools/stray-harness.cpp` (`render DIR` writes listening WAVs).
+16HP, built 2026-12-03, unhidden for the release after 2.27.2, in `src/stray.cpp`. Harness: `tools/stray-harness.cpp` (`render DIR` writes listening WAVs).
 
 ## The request
 

@@ -47,6 +47,7 @@ Modules grouped by function:
 - [Slice](#slice): Cuts a stereo stream onto a grid and reworks each piece
 - [Crystal](#crystal): Quad echo chamber shaped like a real crystal
 - [Cistern](#cistern): Reverb modelled on real rooms, scanned or built from plans
+- [Stray](#stray): Stereo delay that crossfades to other points in its buffer
 
 **Clocks & Sequencers**
 - [Arrange](#arrange): Song-form sequencer: 8 phrases, 4 per-instrument clock buses
@@ -805,6 +806,28 @@ Named for the Dan Harpole Cistern at Fort Worden, where Pauline Oliveros, Stuart
 
 Full detail in the [Cistern manual](docs/cistern-manual.md).
 
+#### Stray
+
+<img src="screenshots/Stray.png" alt="Stray panel" height="320"> 
+
+**[Stray on signalfunctionset.com →](https://signalfunctionset.com/projects/stray)**
+
+A stereo delay with a buffer several times longer than the delay. Each side normally reads at the set delay, and at regular intervals there is a chance that it crossfades to another point in the buffer instead. With CHANCE at 0 it is an ordinary stereo delay.
+
+**Features:**
+- **TIME and SPAN.** TIME is 20 ms to 5 s, or a ratio of the clock from 1/8 to 8, including 3/8 and 5/8. SPAN sets the buffer to 1 to 16 times the delay.
+- **EVERY and CHANCE** set how often a side may move, from every four repeats to every eighth of one, and how likely it is to. FADE sets the crossfade, which ends on the beat, so a note that starts there is heard whole.
+- **POINTS** sets where it can read from: whole repeats, halves, thirds, quarters, eighths, or anywhere. On a grid, material that was in time stays in time.
+- **STEREO** is the chance that the right side chooses its own point. At 0 both sides read from the same one.
+- **FREEZE** stops recording and loops what is in the buffer, while the read points keep moving. The screen marks where the loop starts over. When FREEZE goes off, new sound is recorded straight after the loop.
+- **JUMP** moves to another point at once. Holding the mouse on the screen holds a side at the point under it, the left side in the top half and the right in the bottom.
+
+**Controls:** Time, Span, Chance, Fade, Every, Points, Feedback, Tone, Stereo, Mix, Freeze, Jump.
+**Inputs:** L, R (normalled from L), Clock, Freeze gate, Jump trigger, and a CV for every other control.
+**Outputs:** L, R, Move (a trigger when a side moves) and Point (0 to 10 V across the buffer). Move and Point have two channels, left and right.
+
+**Context menu:** what it does when it does not move (go back to the set delay, or stay), whether a time change crossfades or glides, where the feedback comes from, feedback to the other side, clear the buffer. With sparse notes, set the feedback to come from the set delay, so that every note repeats.
+
 ### Clocks & Sequencers
 
 See [docs/crystal-manual.md](docs/crystal-manual.md) for the full manual.
@@ -979,8 +1002,8 @@ See [docs/fill-manual.md](docs/fill-manual.md) for the full manual.
 A polyphonic drum sequencer: eight lanes of up to 64 steps (four pages of 16, all eight lanes on screen), and eight patterns. Each lane plays one of two channels, A or B, chosen step by step, so one lane can move between two sounds. A new module starts blank; the Templates menu loads 27 grooves from Fill's bank.
 
 **Features:**
-- **A step holds** on/off, velocity, a chance of playing, a chance of going to the B channel (ROUTE), and a ratchet of 1 to 4 hits. Every ratchet of one step goes to the same channel.
-- **Channels.** Lane N is channel N (A) or N + 8 (B) on the 16-channel GATE, VEL and V/OCT outs. The same signals come split on two 8-channel cables, A and B, so each can drive its own [Kit](#kit). V/OCT carries a note per lane and side, for samplers that choose by pitch.
+- **A step holds** on/off, velocity, an accent, a chance of playing, a chance of going to the B channel (ROUTE), and a ratchet of 1 to 4 hits. Every ratchet of one step goes to the same channel.
+- **Channels.** Lane N is channel N (A) or N + 8 (B) on the 16-channel GATE, VEL, ACCENT and V/OCT outs. ACCENT is high together with the gate of an accented hit. The same signals come split on two 8-channel cables, A and B, so each can drive its own [Kit](#kit). V/OCT carries a note per lane and side, for samplers that choose by pitch.
 - **Per lane and pattern:** length, rate (/4 to x4) and play order: forward, backward, pendulum, ping-pong, random, drunk, and serial (every step once per pass, in a new order each pass).
 - **LOCK** repeats the pass that was playing when it was locked, random choices included. **NEW** draws a new set of random choices. BIAS adds to every step's ROUTE chance, with a poly CV per lane.
 - **Patterns** change on BAR when it is patched, otherwise at the end of the longest lane, or on the next step if the menu says so. NEXT, the PATTERN CV and a double-click on the screen choose the next one.
@@ -989,7 +1012,7 @@ A polyphonic drum sequencer: eight lanes of up to 64 steps (four pages of 16, al
 
 **Controls:** Run, Reset, Next, Bias, Lock, New.
 **Inputs:** Clock, Bar, Run, Reset, Pattern, Next, Bias (poly), Lock, New, Mute (poly).
-**Outputs:** Gate, Vel, V/OCT (16 channels each), A Gate, A Vel, A V/OCT, B Gate, B Vel, B V/OCT (8 channels each), EOC.
+**Outputs:** Gate, Vel, Accent, V/OCT (16 channels each), the same four for A and for B (8 channels each), EOC.
 
 **Context menu:** Templates, when a new pattern starts, reset when RUN starts, whether the screen follows the playing pattern.
 

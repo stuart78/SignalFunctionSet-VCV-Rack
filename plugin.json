@@ -675,13 +675,13 @@
     {
       "slug": "Stray",
       "name": "Stray",
-      "description": "Stereo delay that crossfades at random between its set time and other points in a longer buffer.",
+      "description": "Stereo delay that crossfades at random to other points in its buffer.",
+      "manualUrl": "https://signalfunctionset.com/projects/stray/",
       "tags": [
         "Delay",
         "Effect",
         "Random"
-      ],
-      "hidden": true
+      ]
     },
     {
       "slug": "Garamut",
