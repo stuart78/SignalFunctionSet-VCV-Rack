@@ -725,6 +725,28 @@
         "Synth voice",
         "Polyphonic"
       ]
+    },
+    {
+      "slug": "Incquencer",
+      "name": "Incquencer",
+      "hidden": true,
+      "description": "Up to eight players move through a set of short sequences, each at its own pace.",
+      "tags": [
+        "Sequencer",
+        "Polyphonic",
+        "Random"
+      ]
+    },
+    {
+      "slug": "IncquencerOut",
+      "name": "Incquencer Out",
+      "hidden": true,
+      "description": "Expander for Incquencer with separate outputs for each player.",
+      "tags": [
+        "Expander",
+        "Sequencer",
+        "Utility"
+      ]
     }
   ]
 }

@@ -507,6 +507,9 @@ PLATES = {
     "wake": [(93.98, 73.66, 41.91, 50.8)],
     # the two outputs at the foot
     "diapason": [(171.45, 110.49, 26.67, 16.51)],
+    # the six outputs at the foot
+    "incquencer": [(81.28, 110.49, 86.36, 16.51)],
+    "incquencerout": [(10.16, 12.70, 50.8, 114.30)],
     "canon": [],
     "brigade": [(41.0, 100.33, 39.0, 16.17)],
     # only the MIX pair. The per-tape outs are interleaved with their inputs so
@@ -566,6 +569,8 @@ MODULES = {
     "battery": ("Battery", "src/battery.cpp", "res/battery.svg", {}),
     "wake": ("Wake", "src/wake.cpp", "res/wake.svg", {}),
     "diapason": ("Diapason", "src/diapason.cpp", "res/diapason.svg", {}),
+    "incquencer": ("Incquencer", "src/incquencer.cpp", "res/incquencer.svg", {}),
+    "incquencerout": ("IncquencerOut", "src/incquencerout.cpp", "res/incquencerout.svg", {"IQO_NCOL": 5, "IQO_NCH": 8}),
     "drift":   ("Drift",   "src/quadlfo.cpp", "res/drift.svg",   {}),
     # the legacy panels, redrawn in code for dark panels (2026-11)
     "gsx": ("Gsx", "src/gsx.cpp", "res/gsx.svg", {}),

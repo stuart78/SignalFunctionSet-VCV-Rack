@@ -70,6 +70,8 @@ void init(Plugin* p) {
 	p->addModel(modelBattery);
 	p->addModel(modelWake);
 	p->addModel(modelDiapason);
+	p->addModel(modelIncquencer);
+	p->addModel(modelIncquencerOut);
 
 	// Add modules here
 	// p->addModel(modelMyModule);
