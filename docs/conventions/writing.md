@@ -19,6 +19,20 @@ have intent or a ledger. These read as an AI's voice, not a person's:
 ("a trace takes 0.7 s", "the input takes a poly cable"). If the sentence uses
 either one figuratively, rewrite it.
 
+## Do not use "holds" as a verb
+
+"Holds" is almost always imprecise. It can mean contains, stores, keeps, stays
+at, has or lists, and the reader has to guess which. Use the verb that says
+which:
+
+- "the set holds 64 sequences" → "the set contains 64 sequences"
+- "LOCK holds each lane on the pass" → "LOCK keeps each lane on the pass"
+- "Channel 2 holds each note for 50%" → "Channel 2's gate is high for 50% of each note"
+
+The same applies to "hold" and "held" used to mean contain or keep. Holding a
+key or a mouse button down is literal and fine. The website's `npm run prose`
+flags "holds".
+
 ## The other tells
 
 The website's guide (`signalfunctionset-web/CLAUDE.md`, "Write plainspoken and

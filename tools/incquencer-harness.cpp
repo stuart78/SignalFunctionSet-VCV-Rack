@@ -1,7 +1,7 @@
 // Drives the REAL Incquencer -- src/incquencer.cpp compiled as-is against
 // libRack -- and checks what docs/incquencer-design.md says must be true: the
-// sequences play as written, on the scale, at every speed; STAY sets how long a
-// player stays; nobody is ever further apart than SPREAD allows; every relation
+// sequences play as written, on the scale, at every speed; each is played as many
+// times as it says unless FOLLOW is turned; nobody is ever further apart than SPREAD allows; every relation
 // keeps its rule; the lead's privileges hold; no setting leaves everyone
 // waiting for someone else; GATHER brings them together; each way of ending
 // ends; a run can be repeated; and a patch comes back as it was saved.
@@ -14,6 +14,7 @@
 #include "../src/incquencerout.cpp"
 #include <chrono>
 #include <cstdio>
+#include <set>
 #include <string>
 rack::plugin::Plugin* pluginInstance = nullptr;
 
@@ -41,6 +42,7 @@ struct Rig {
 		sfs::previewConnect(m.inputs[M::CLOCK_INPUT], 1);
 		for (int o = 0; o < M::OUTPUTS_LEN; o++) sfs::previewConnect(m.outputs[o], 1);
 		set(M::REST_PARAM, 0.f);
+		set(M::STAY_PARAM, 0.f);   // FOLLOW at its centre: exactly the count
 		run(64);
 		t0 = frame;
 	}
@@ -86,11 +88,19 @@ static void blank(M& m, int n, int len = 16) {
 }
 // the engine alone, for long runs
 static void tick(M& m, int n = 1) { for (int i = 0; i < n; i++) m.halfTick(); }
-static void start(M& m, int players, int spread, float stay, float vary, float rest = 0.f) {
-	m.params[M::PLAYERS_PARAM].setValue((float)players);
+// the first n channels on
+static void chans(M& m, int n) { for (int p = 0; p < IQ_P; p++) m.pl[p].on = p < n; m.countOn(); }
+// every sequence played as many times as make `bars` bars, and FOLLOW at its centre
+static void stayBars(M& m, float bars) {
+	for (int i = 0; i < IQ_MAXSEQ; i++)
+		m.seq[i].reps = clamp((int)std::round(bars * m.barSteps() / m.seq[i].len), 1, IQ_MAXREPS);
+	m.params[M::STAY_PARAM].setValue(0.f);
+}
+static void start(M& m, int channels, int spread, float stay, float follow, float rest = 0.f) {
+	chans(m, channels);
 	m.params[M::SPREAD_PARAM].setValue((float)spread);
-	m.params[M::STAY_PARAM].setValue(std::log2(stay));
-	m.params[M::VARY_PARAM].setValue(vary);
+	stayBars(m, stay);
+	m.params[M::STAY_PARAM].setValue(follow);
 	m.params[M::REST_PARAM].setValue(rest);
 	m.readKnobs();
 	m.doReset();
@@ -103,7 +113,7 @@ int main() {
 		blank(r.m, 2);
 		r.m.seq[0].clear();
 		r.m.seq[0].put(0, 0, 4, 100); r.m.seq[0].put(4, 4, 1, 50); r.m.seq[0].put(5, 7, 1, 60); r.m.seq[0].put(10, 12, 6, 70);
-		r.set(M::PLAYERS_PARAM, 1.f); r.set(M::STAY_PARAM, 6.f);
+		chans(r.m, 1); stayBars(r.m, 64);
 		r.clock(32);
 		auto n = r.of(0);
 		int at[4] = {0, 4, 5, 10}, ln[4] = {4, 1, 1, 6}; float st[4] = {0, 4, 7, 12}, vl[4] = {10, 5, 6, 7};
@@ -112,27 +122,34 @@ int main() {
 			int k = (int)i % 4;
 			int64_t want = (at[k] + 16 * ((int)i / 4)) * PER;
 			if (std::llabs(n[i].at - want) > 49 || std::fabs(n[i].v - st[k] / 12.f) > 1e-5f || std::fabs(n[i].vel - vl[k]) > 1e-4f) ok = false;
-			if (std::fabs((double)n[i].len - 0.75 * ln[k] * PER) > 60) lens = false;
+			if (std::fabs((double)n[i].len - 1.0 * ln[k] * PER) > 60) lens = false;
 		}
 		check(ok, "eight notes over two passes, at their steps, pitches and velocities");
-		check(lens, "each gate is 75% of its own note");
+		check(lens, "each gate is the whole of its own note by default");
 	}
 	{
 		Rig r;
 		blank(r.m, 1); r.m.seq[0].clear();
 		for (int i = 0; i < 16; i++) r.m.seq[0].put(i, 0, 1, 80);
-		r.m.gateLen = sfs::PW_100;
-		r.set(M::PLAYERS_PARAM, 1.f);
+		chans(r.m, 1);
 		r.clock(64);
 		check(r.of(0).size() == 64, string::f("repeated notes at 100%% are still 64 gates (%d)", (int)r.of(0).size()));
 		check(r.minLow >= 47, string::f("with at least 1 ms low between them (%d samples)", r.minLow));
+	}
+	{
+		Rig r; blank(r.m, 1); r.m.seq[0].clear(); r.m.seq[0].put(0, 0, 8, 80); chans(r.m, 3);
+		r.m.pl[0].gate = 6; r.m.pl[1].gate = 2;
+		r.clock(16);
+		auto a = r.of(0), b = r.of(1), c = r.of(2);
+		check(std::llabs(a[0].len - 4 * PER) < 60 && std::llabs(b[0].len - 240) < 4 && std::llabs(c[0].len - 8 * PER) < 60,
+		      "gate length by channel: one note at 50%, as a 5 ms trigger, and at 100%");
 	}
 	printf("the scale and the octave\n");
 	{
 		Rig r;
 		blank(r.m, 1); r.m.seq[0].clear();
 		for (int i = 0; i < 12; i++) r.m.seq[0].put(i, (float)i, 1, 80);
-		r.set(M::PLAYERS_PARAM, 2.f); r.set(M::SCALE_PARAM, 1.f); r.set(M::ROOT_PARAM, 2.f);
+		chans(r.m, 2); r.set(M::SCALE_PARAM, 1.f); r.set(M::ROOT_PARAM, 2.f);
 		r.m.pl[1].oct = -2;
 		r.clock(16);
 		const sfs::Scale& S = sfs::SCALES[1];
@@ -146,7 +163,7 @@ int main() {
 		}
 		for (size_t i = 0; i < a.size() && i < b.size(); i++) oct &= std::fabs(a[i].v - 2.f - b[i].v) < 1e-5f;
 		check(a.size() == 12 && on, string::f("twelve chromatic notes all land on D %s", S.longName));
-		check(b.size() == 12 && oct, "a player two octaves down is exactly two volts down");
+		check(b.size() == 12 && oct, "a channel two octaves down is exactly two volts down");
 		check(r.m.seq[0].st[1].pitch == 1.f, "and the notes themselves are not changed");
 		bool fold = true;
 		for (int i = 0; i < sfs::NUM_SCALES; i++) {
@@ -160,7 +177,7 @@ int main() {
 		Rig r;
 		blank(r.m, 1); r.m.seq[0].clear();
 		for (int i = 0; i < 16; i += 2) r.m.seq[0].put(i, (float)i, 2, 80);
-		r.set(M::PLAYERS_PARAM, 4.f);
+		chans(r.m, 4);
 		for (int p = 0; p < 4; p++) r.m.pl[p].speed = p;
 		r.clock(1); r.notes.clear(); r.m.doReset(); r.t0 = r.frame;
 		r.clock(64);
@@ -179,7 +196,7 @@ int main() {
 		r.clock(15); r.m.pl[3].speed = 2; r.clock(60); r.notes.clear(); r.clock(60);
 		bool onClock = true;
 		for (auto& k : r.of(3)) if ((k.at % PER) > 60) onClock = false;
-		check(onClock, "a player back from x2 plays on the clock");
+		check(onClock, "a channel back from x2 plays on the clock");
 	}
 	printf("STAY\n");
 	{
@@ -194,15 +211,30 @@ int main() {
 		m.endMode = IQ_END_STAY; start(m, 1, 3, 8.f, 0.f);
 		int b = 0; while (m.run[0].pos < 2 && b < 4000) { tick(m); b++; }
 		check(b == 16 * 32 + 1, "8 bars is 8 passes of a 1-bar sequence and 2 of a 4-bar one");
-		// VARY
-		std::vector<double> len;
-		M v; blank(v, 64); v.endMode = IQ_END_ROUND; start(v, 1, 3, 8.f, 1.f);
-		int64_t last = 0; int64_t pos = 0;
-		for (int64_t i = 0; i < 32 * 8 * 800; i++) { tick(v); if (v.run[0].pos != pos) { len.push_back((i - last) / 32.0); last = i; pos = v.run[0].pos; } }
-		double lo = 1e9, hi = 0, lg = 0; for (double d : len) { lo = std::min(lo, d); hi = std::max(hi, d); lg += std::log2(d); }
-		lg = std::pow(2.0, lg / len.size());
-		check(lo >= 2 && lo < 2.6 && hi <= 32 && hi > 29 && std::fabs(lg - 8) < 0.8,
-		      string::f("VARY at full: stays run from %g to %g bars about %.1f", lo, hi, lg));
+	}
+	printf("each sequence's count, and FOLLOW\n");
+	{
+		M m; blank(m, 8); m.endMode = IQ_END_STAY;
+		check(m.seq[0].times(16) == 8 && m.seq[3].reps == 0, "a sequence with no count of its own plays as many times as make 8 bars");
+		m.seq[2].setLen(64);
+		check(m.seq[2].times(16) == 2, "a 4-bar one twice");
+		int want[4] = {3, 1, 5, 2};
+		for (int i = 0; i < 4; i++) m.seq[i].reps = want[i];
+		start(m, 1, 3, 8.f, 0.f);
+		for (int i = 0; i < 4; i++) m.seq[i].reps = want[i];
+		m.seq[2].setLen(16);
+		int64_t last = 0, pos = 0; std::vector<int> got;
+		for (int64_t i = 0; i < 32 * 40 && got.size() < 4; i++) { tick(m); if (m.run[0].pos != pos) { got.push_back((int)((i - last) / 32)); last = i; pos = m.run[0].pos; } }
+		check(got.size() == 4 && got[0] == 3 && got[1] == 1 && got[2] == 5 && got[3] == 2,
+		      string::f("each sequence is played the number of times it says (%d %d %d %d)", got.size() > 0 ? got[0] : -1, got.size() > 1 ? got[1] : -1, got.size() > 2 ? got[2] : -1, got.size() > 3 ? got[3] : -1));
+		for (float fo : {-1.f, -0.5f, 0.f, 0.02f, 0.5f, 1.f}) {
+			M v; blank(v, 64); v.endMode = IQ_END_ROUND; start(v, 1, 3, 16.f, fo);
+			int lo = 1 << 20, hi = 0; int64_t l = 0, ps = 0; double sum = 0; int n = 0;
+			for (int64_t i = 0; i < 32 * 16 * 500; i++) { tick(v); if (v.run[0].pos != ps) { int k = (int)((i - l) / 32); if (n) { lo = std::min(lo, k); hi = std::max(hi, k); sum += k; } n++; l = i; ps = v.run[0].pos; } }
+			int wl = fo < 0 ? (int)std::round(16 * std::pow(4.f, fo)) : 16, wh = fo > 0.03f ? (int)std::round(16 * std::pow(4.f, fo)) : 16;
+			check(lo >= wl && hi <= wh && lo <= wl + 1 && hi >= wh - 3, string::f("FOLLOW %+.2f: 16 times is played %d to %d times, %.1f on average", fo, lo, hi, sum / std::max(1, n - 1)));
+		}
+		for (float v : {-1.f, -0.2f, 0.f, 0.5f}) printf("        Follow: %s\n", iqFollowText(v).c_str());
 	}
 	printf("SPREAD\n");
 	for (int sp = 0; sp <= 8; sp++) {
@@ -252,7 +284,7 @@ int main() {
 		}
 		for (int by : {0, 1, 3}) {
 			M m; build(m, IQ_FOLLOW, by, 8); bool ok = true; int64_t moved = -1; int64_t last = 0; int n = 0;
-			m.pl[0].pace = 8; m.params[M::VARY_PARAM].setValue(0.f); m.readKnobs();
+			m.pl[0].pace = 8; m.params[M::STAY_PARAM].setValue(0.f); m.readKnobs();
 			for (int i = 0; i < 32 * 600; i++) {
 				int64_t b0 = m.run[0].pos, b1 = m.run[1].pos;
 				tick(m);
@@ -280,7 +312,7 @@ int main() {
 		Rig r;
 		r.m.pl[1].rel = IQ_CANON; r.m.pl[1].by = 3; r.m.pl[1].oct = 1;
 		r.m.pl[2].rel = IQ_CANON; r.m.pl[2].to = 1; r.m.pl[2].by = 2;
-		r.set(M::PLAYERS_PARAM, 3.f); r.set(M::STAY_PARAM, 1.f); r.set(M::REST_PARAM, 0.3f);
+		chans(r.m, 3); stayBars(r.m, 2); r.set(M::REST_PARAM, 0.3f);
 		r.m.leadNoRest = false;
 		r.clock(16 * 24);
 		auto a = r.of(0), b = r.of(1), c = r.of(2);
@@ -310,9 +342,9 @@ int main() {
 	{
 		Rig r; blank(r.m, 64); r.m.endMode = IQ_END_ROUND;
 		sfs::previewConnect(r.m.inputs[M::NEXT_INPUT], 4);
-		r.set(M::STAY_PARAM, 6.f); r.set(M::VARY_PARAM, 0.f); r.set(M::SPREAD_PARAM, 8.f);
+		stayBars(r.m, 64); r.set(M::STAY_PARAM, 0.f); r.set(M::SPREAD_PARAM, 8.f);
 		r.clock(4); r.tap(M::NEXT_INPUT, 0); r.clock(16); r.tap(M::NEXT_INPUT, 2); r.clock(16);
-		check(r.m.run[0].pos == 1 && r.m.run[1].pos == 0 && r.m.run[2].pos == 1 && r.m.run[3].pos == 0, "NEXT, polyphonic: channel 1 moves the lead, channel 3 moves player 3");
+		check(r.m.run[0].pos == 1 && r.m.run[1].pos == 0 && r.m.run[2].pos == 1 && r.m.run[3].pos == 0, "NEXT, polyphonic: channel 1 moves the lead, channel 3 moves channel 3");
 		check(r.moves[0] == 1 && r.moves[1] == 0 && r.moves[2] == 1, "and MOVE sends one trigger for each");
 	}
 	printf("no one is left waiting\n");
@@ -349,12 +381,12 @@ int main() {
 			if (!laps) { stuck++; if (which.empty()) which = string::f(" (first: seed %d)", (int)seed - 1); }
 		}
 		check(stuck == 0, string::f("3000 random ensembles: %d stop moving%s", stuck, which.c_str()));
-		check(still == 0, string::f("and every player in them is still moving after 2000 bars (%d not)", still));
+		check(still == 0, string::f("and every channel in them is still moving after 2000 bars (%d not)", still));
 	}
 	printf("GATHER\n");
 	{
 		Rig r; blank(r.m, 32); r.m.endMode = IQ_END_ROUND;
-		r.set(M::PLAYERS_PARAM, 8.f); r.set(M::SPREAD_PARAM, 8.f); r.set(M::STAY_PARAM, 1.f); r.set(M::VARY_PARAM, 1.f);
+		chans(r.m, 8); r.set(M::SPREAD_PARAM, 8.f); stayBars(r.m, 2); r.set(M::STAY_PARAM, 1.f);
 		r.m.pl[4].rel = IQ_BEHIND; r.m.pl[4].by = 3; r.m.pl[6].rel = IQ_CANON;
 		sfs::previewConnect(r.m.inputs[M::NEXT_INPUT], 1);
 		r.clock(16 * 40);
@@ -362,7 +394,7 @@ int main() {
 		r.run(200); r.clock(1); int64_t f = r.m.gatherPos;
 		r.clock(16 * 16);
 		bool all = true; for (int p = 0; p < 8; p++) if (p != 6 && r.m.run[p].pos != f) all = false;
-		check(all && r.m.gathered, string::f("everyone is on the front player's sequence (%d)", (int)f + 1));
+		check(all && r.m.gathered, string::f("everyone is on the front channel's sequence (%d)", (int)f + 1));
 		r.clock(16 * 20); all = true; for (int p = 0; p < 8; p++) if (p != 6 && r.m.run[p].pos != f) all = false;
 		check(all, "and stays there");
 		r.tap(M::NEXT_INPUT); r.clock(32); all = true; for (int p = 0; p < 8; p++) if (p != 6 && r.m.run[p].pos != f + 1) all = false;
@@ -373,7 +405,7 @@ int main() {
 	}
 	printf("the end\n");
 	for (int e = 0; e < IQ_NEND; e++) {
-		Rig r; blank(r.m, 5); r.m.endMode = e; r.set(M::STAY_PARAM, 0.f); r.set(M::VARY_PARAM, 0.5f);
+		Rig r; blank(r.m, 5); r.m.endMode = e; stayBars(r.m, 1); r.set(M::STAY_PARAM, 0.5f);
 		r.clock(1); r.eoc = 0;
 		int c = 0; bool behind = false;
 		while (!r.eoc && c < 16 * 200) { r.clock(1); c++; }
@@ -384,24 +416,38 @@ int main() {
 		if (e == IQ_END_ROUND) { r.clock(16 * 60); check(r.eoc > 3, string::f("going round: EOC once a lap (%d)", r.eoc)); }
 		if (e == IQ_END_STAY) { r.clock(16 * 30); bool all = true; for (int p = 0; p < 4; p++) all &= r.m.run[p].pos == 4; size_t n = r.notes.size(); r.clock(16); check(all && r.eoc == 1 && r.notes.size() > n, "staying: one EOC, everyone still playing the last sequence"); }
 		if (e == IQ_END_STOP) { r.clock(16); size_t n = r.notes.size(); r.clock(16 * 30); check(r.eoc == 1 && r.notes.size() == n, "stopping: one EOC, then silence"); r.m.doReset(); r.clock(32); check(r.notes.size() > n, "and RESET starts it again"); }
+		if (e == IQ_END_EACH) {
+			int64_t lastAt[4] = {}; for (auto& n : r.notes) lastAt[n.player] = n.at;
+			std::set<int64_t> when(lastAt, lastAt + 4);
+			size_t n = r.notes.size(); r.clock(16 * 30);
+			check(r.eoc == 1 && r.notes.size() == n && when.size() >= 3, string::f("each in its own time: the four stop in %d different bars, one EOC after the last, then silence", (int)when.size()));
+			r.m.endMode = IQ_END_STAY; r.clock(16); check(r.notes.size() > n, "and changing how it ends brings them back");
+		}
 	}
 	printf("coming in, going away, and being sent somewhere\n");
 	{
-		Rig r; blank(r.m, 16); r.m.entry = 2; r.set(M::STAY_PARAM, 2.f); r.set(M::VARY_PARAM, 0.f);
+		Rig r; blank(r.m, 16); r.m.entry = 2; stayBars(r.m, 4); r.set(M::STAY_PARAM, 0.f);
 		r.clock(16 * 10);
 		bool ok = true; for (int p = 0; p < 4; p++) if (std::llabs(r.of(p)[0].at - (int64_t)p * 32 * PER) > 49) ok = false;
-		check(ok, "two bars apart: players 1 to 4 enter at bars 1, 3, 5 and 7");
-		r.clock(5); r.set(M::PLAYERS_PARAM, 6.f); r.clock(16 * 14);
+		check(ok, "two bars apart: channels 1 to 4 enter at bars 1, 3, 5 and 7");
+		r.clock(5); chans(r.m, 6); r.clock(16 * 14);
 		int64_t lo = 99; for (int p = 0; p < 4; p++) lo = std::min(lo, r.m.run[p].pos);
-		check(r.m.run[5].on && r.m.run[5].pos >= 1 && r.m.run[5].pos >= lo - 1, "players added later come in where the one furthest back is");
-		r.set(M::PLAYERS_PARAM, 2.f); r.run(100); r.notes.clear(); r.clock(32);
-		check(r.of(2).empty() && r.m.outputs[M::GATE_OUTPUT].getChannels() == 2, "PLAYERS 2: two channels out");
+		check(r.m.run[5].on && r.m.run[5].pos >= 1 && r.m.run[5].pos >= lo - 1, "channels added later come in where the one furthest back is");
+		chans(r.m, 2); r.run(100); r.notes.clear(); r.clock(32);
+		check(r.of(2).empty() && r.m.outputs[M::GATE_OUTPUT].getChannels() == 2, "two channels on: two channels out");
+		{
+			Rig s; blank(s.m, 16); stayBars(s.m, 2); s.m.pl[1].on = false; s.m.pl[6].on = true;
+			s.clock(16 * 6); s.notes.clear(); s.clock(32);
+			check(s.of(1).empty() && !s.of(6).empty() && !s.of(0).empty() && s.m.outputs[M::GATE_OUTPUT].getChannels() == 7 && !s.m.run[1].on, "channels 1, 3, 4 and 7 on: 2 is silent and has no place, 7 plays on cable channel 7");
+			s.m.pl[0].on = false; s.m.spread = 0; s.clock(16 * 40); s.notes.clear(); s.clock(32);
+			check(s.of(0).empty() && !s.of(2).empty() && s.m.run[2].pos > 3, "with the lead off the rest carry on");
+		}
 		r.m.cueReq = 11 | 0xFF00; r.clock(17);
 		check(r.m.run[0].pos == 11 && r.m.run[1].pos == 11, "everyone goes to sequence 12 at the end of the pass");
 	}
 	printf("MUTE, RUN, RESET and the seed\n");
 	{
-		Rig r; r.m.sameChoices = true; r.set(M::STAY_PARAM, 1.f); r.set(M::VARY_PARAM, 1.f); r.set(M::REST_PARAM, 0.4f);
+		Rig r; r.m.sameChoices = true; stayBars(r.m, 2); r.set(M::STAY_PARAM, 1.f); r.set(M::REST_PARAM, 0.4f);
 		sfs::previewConnect(r.m.inputs[M::RESET_INPUT], 1);
 		auto take = [&]() { r.tap(M::RESET_INPUT); r.notes.clear(); r.t0 = r.frame; r.clock(16 * 30); std::vector<float> v; for (auto& n : r.notes) { v.push_back((float)(n.at / 100)); v.push_back(n.v); } return v; };
 		auto a = take(), b = take(); r.m.sameChoices = false; auto c = take();
@@ -409,7 +455,7 @@ int main() {
 		check(a != c, "'new random choices': the next is not");
 		sfs::previewConnect(r.m.inputs[M::MUTE_INPUT], 4);
 		r.m.inputs[M::MUTE_INPUT].setVoltage(10.f, 1); r.notes.clear(); r.clock(16 * 10);
-		check(r.of(1).empty() && !r.of(0).empty() && !r.of(2).empty(), "MUTE channel 2 silences player 2 only");
+		check(r.of(1).empty() && !r.of(0).empty() && !r.of(2).empty(), "MUTE channel 2 silences channel 2 only");
 		r.set(M::RUN_PARAM, 0.f); r.run(10); int64_t h = r.m.h; r.notes.clear(); r.clock(20);
 		check(r.notes.empty() && r.m.h == h, "stopped: silent, and nobody moves");
 		r.set(M::RUN_PARAM, 1.f); r.clock(20);
@@ -445,6 +491,7 @@ int main() {
 	{
 		M m; IncquencerDisplay d; d.module = &m; d.box.size = mm2px(Vec(IQ_SW, IQ_SH));
 		m.params[M::SCALE_PARAM].setValue(1.f); m.readKnobs();
+		check(m.tab == IQT_MAP, "a new module opens on ARRANGEMENT"); m.tab = IQT_SEQ;
 		m.seq[0].clear(); m.rowBase = 0;
 		auto at = [&](int st, int row, float fx = 0.5f) { return Vec(IQ_X0 + (st + fx) * d.stepW(), d.rowY(row) + 0.5f * d.rowH()); };
 		Vec z(0, 0);
@@ -454,30 +501,80 @@ int main() {
 		check(!m.seq[0].st[4].len && m.seq[0].st[8].len == 4 && std::fabs(m.seq[0].st[8].pitch - m.sc.degree(5)) < 1e-4f, "dragged: it moves in time and pitch");
 		d.press(at(11, 5, 0.9f), GLFW_MOUSE_BUTTON_LEFT); d.dragTo(at(9, 5), z); d.release();
 		check(m.seq[0].st[8].len == 2, "dragged by its right end: shorter");
+		{
+			int n = -1;
+			Vec end(IQ_X0 + 10.f * d.stepW() - 0.2f, d.rowY(5) + 0.5f * d.rowH()), body = at(8, 5, 0.5f);
+			bool ok = d.noteHit(end, n) == 2 && n == 8 && d.noteHit(body, n) == 1 && n == 8 && d.noteHit(at(12, 5), n) == 0;
+			check(ok && d.lenText(2) == "2 steps" && d.lenText(16) == "1 bar" && d.lenText(8) == "2 beats", "the grip drawn at a note's end is where a press lengthens it");
+			d.press(Vec(IQ_X0 + 9.5f * d.stepW(), IQ_VY + 0.2f * IQ_VH), GLFW_MOUSE_BUTTON_LEFT); d.release();
+			check(m.seq[0].st[8].vel == 80, "velocity is set from any step of a note");
+		}
 		d.press(Vec(IQ_X0 + 8.5f * d.stepW(), IQ_VY + 0.5f * IQ_VH), GLFW_MOUSE_BUTTON_LEFT); d.release();
 		check(m.seq[0].st[8].vel == 50, "velocity set by height");
 		d.press(at(8, 5, 0.3f), GLFW_MOUSE_BUTTON_LEFT); d.release();
 		check(m.seq[0].empty(), "clicked: gone");
-		d.press(Vec(IQ_X0 + IQ_XW * 9.5f / 16.f, IQ_TY + 1.f), GLFW_MOUSE_BUTTON_LEFT);
+		check(m.tab == IQT_SEQ, "(on the SEQUENCE tab)"); d.press(Vec(IQ_X0 + IQ_XW * 9.5f / 16.f, IQ_TY + 1.f), GLFW_MOUSE_BUTTON_LEFT);
 		bool on = m.sel == 9;
 		d.dragTo(Vec(IQ_X0 + IQ_XW * 12.5f / 16.f, 40.f), z); d.release();
 		check(on && m.sel == 12 && m.tab == IQT_SEQ, "a cell of the strip opens that sequence, and a drag along it goes through them");
 		d.press(Vec(d.tabX(IQT_MAP) + 2.f, IQ_HY + 1.f), GLFW_MOUSE_BUTTON_LEFT);
 		on = m.tab == IQT_MAP;
 		d.press(Vec(IQ_X0 + IQ_XW * 3.5f / 16.f, IQ_MY + 6.5f * IQ_MP), GLFW_MOUSE_BUTTON_LEFT); d.release();
-		check(on && m.sel == 3 && m.tab == IQT_SEQ, "MAP has its own tab, and a click anywhere in a column opens that sequence");
+		check(on && m.sel == 3 && m.tab == IQT_SEQ, "on ARRANGEMENT, a click anywhere in a column opens that sequence");
+		{
+			typedef IncquencerDisplay D;
+			float y = IQ_HY + 0.5f * IQ_HH;
+			D::Slider l = d.cntSlider();
+			int n0 = m.nSeq;
+			d.press(Vec(D::slideX(l) + 0.5f, y), GLFW_MOUSE_BUTTON_LEFT); d.dragTo(Vec(D::slideX(l) + 0.5f, y), z);
+			bool still = m.nSeq == n0;
+			d.dragTo(Vec(l.x + l.w + 9.f, y), z); int top = m.nSeq;
+			d.dragTo(Vec(l.x - 9.f, y), z); int bot = m.nSeq; d.release();
+			check(still && top == IQ_MAXSEQ && bot == 1 && m.sel == 0, "the SEQUENCES slider: a press on its handle changes nothing, and it goes from 1 to 64");
+			bool all = true;
+			for (int v = 1; v <= IQ_MAXSEQ; v++) { l.v = (float)v; all &= D::slideV(l, D::slideX(l)) == v; }
+			m.nSeq = n0;
+			d.press(Vec(l.x + l.w + D::ARROW, y), GLFW_MOUSE_BUTTON_LEFT); d.release(); int up = m.nSeq;
+			d.press(Vec(l.x - D::ARROW, y), GLFW_MOUSE_BUTTON_LEFT); d.release();
+			d.press(Vec(l.x - D::ARROW, y), GLFW_MOUSE_BUTTON_LEFT); d.release();
+			check(all && up == n0 + 1 && m.nSeq == n0 - 1, "its arrows add one and remove one");
+			m.nSeq = n0;
+			IqSeq was = m.seq[0]; l = d.lenSlider();
+			d.press(Vec(l.x + l.w, y), GLFW_MOUSE_BUTTON_LEFT); d.release(); int longest = m.seq[0].len;
+			d.press(Vec(l.x - D::ARROW, y), GLFW_MOUSE_BUTTON_LEFT); d.release(); int less = m.seq[0].len;
+			m.seq[0].len = 20;                    // a bar and a quarter
+			d.press(Vec(l.x + l.w + D::ARROW, y), GLFW_MOUSE_BUTTON_LEFT); d.release(); int next = m.seq[0].len;
+			check(longest == 128 && less == 112 && next == 32, "the length slider goes in bars, and from between two bars to the next");
+			m.seq[0] = was;
+		}
 		d.press(Vec(d.tabX(1) + 2.f, IQ_HY + 1.f), GLFW_MOUSE_BUTTON_LEFT);
 		m.pl[4].rel = IQ_BEHIND;
-		d.press(Vec(IQ_COLS[IQC_BY].x + 1.f, IQ_PY + 4 * IQ_PP + 1.f), GLFW_MOUSE_BUTTON_LEFT); d.dragTo(z, Vec(0, -8.f)); d.release();
-		check(m.tab == 1 && m.pl[4].by > 2, string::f("PLAYERS: BY dragged up (%d)", m.pl[4].by));
-		d.press(Vec(IQ_PRIV_X + 3 * IQ_PRIV_P + 2.f, IQ_PY + 1.f), GLFW_MOUSE_BUTTON_LEFT);
+		auto cell = [&](int p, int c, float fx) { return Vec(IQ_COLS[c].x + fx * IQ_COLS[c].w, IQ_PY + (p + 0.5f) * IQ_PP); };
+		auto click = [&](Vec v) { d.press(v, GLFW_MOUSE_BUTTON_LEFT); d.release(); };
+		d.press(cell(4, IQC_BY, 0.5f), GLFW_MOUSE_BUTTON_LEFT); d.dragTo(z, Vec(0, -8.f)); d.release();
+		check(m.tab == IQT_CH && m.pl[4].by > 2, string::f("CHANNELS: BY dragged up (%d)", m.pl[4].by));
+		int b0 = m.pl[4].by; click(cell(4, IQC_BY, 0.97f)); int b1 = m.pl[4].by; click(cell(4, IQC_BY, 0.03f)); click(cell(4, IQC_BY, 0.03f));
+		check(b1 == b0 + 1 && m.pl[4].by == b0 - 1, "its arrows add one and remove one");
+		click(cell(4, IQC_GATE, 0.03f)); int g1 = m.pl[4].gate; for (int i = 0; i < 20; i++) click(cell(4, IQC_GATE, 0.03f));
+		check(iqGateText(g1) == "87.5%" && iqGateText(m.pl[4].gate) == "1 ms", "GATE goes down from 100% by way of 87.5% to a 1 ms trigger");
+		bool was5 = m.pl[5].on; click(cell(5, IQC_NUM, 0.5f));
+		check(!was5 && m.pl[5].on, "a click on a channel's number switches it on");
+		click(Vec(IQ_PRIV_X + 3 * IQ_PRIV_P + 2.f, IQ_LY + 1.f));
 		check(m.leadOnNext, "the lead's privileges are switches");
+		size_t longest = 0; std::string which;
+		for (int p = 0; p < 8; p++) for (int rel = 0; rel < IQ_NREL; rel++) for (int by : {0, 1, 16}) for (int c = 0; c < IQC_N; c++) {
+			m.pl[p].rel = rel; m.pl[p].by = by; std::string h = d.help(cell(p, c, 0.5f));
+			if (h.size() > longest) { longest = h.size(); which = h; }
+		}
+		check(longest < 135, string::f("the longest line of help is %d letters: \"%s\"", (int)longest, which.c_str()));
+		m.tab = IQT_MAP; bool w2 = m.pl[2].on; click(Vec(4.f, IQ_MY + 2.5f * IQ_MP));
+		check(w2 && !m.pl[2].on, "and so does its number on ARRANGEMENT");
 	}
 	printf("Incquencer Out\n");
 	{
 		Rig r; IncquencerOut o;
 		for (int i = 0; i < IncquencerOut::OUTPUTS_LEN; i++) sfs::previewConnect(o.outputs[i], 1);
-		r.set(M::PLAYERS_PARAM, 5.f); r.set(M::STAY_PARAM, 0.f);
+		chans(r.m, 5); stayBars(r.m, 1);
 		modelIncquencer->slug = "Incquencer";
 		r.m.model = modelIncquencer; o.model = modelIncquencerOut;
 		r.m.rightExpander.module = &o; o.leftExpander.module = &r.m;
@@ -497,7 +594,7 @@ int main() {
 				if (c == IQO_MOVE && v > 5.f) moves++;
 			}
 		}
-		check(ok && gates > 1000 && moves > 100, "every jack carries its player's channel, one sample later");
+		check(ok && gates > 1000 && moves > 100, "every jack carries its own channel, one sample later");
 		o.leftExpander.module = nullptr; o.process(r.a);
 		bool z = true; for (int i = 0; i < IncquencerOut::OUTPUTS_LEN; i++) z &= o.outputs[i].getVoltage() == 0.f;
 		check(z, "and 0 V when it is moved away");
@@ -614,7 +711,7 @@ int main() {
 		APP->history->redo();
 		check(m->nSeq == 53, "redo brings the new one back");
 		IncquencerDisplay d; d.module = m; d.box.size = mm2px(Vec(IQ_SW, IQ_SH));
-		m->seq[0].clear(); m->sel = 0; m->rowBase = 0; m->tab = 0;
+		m->seq[0].clear(); m->sel = 0; m->rowBase = 0; m->tab = IQT_SEQ;
 		d.undoJ = iqBefore(m);
 		d.press(Vec(IQ_X0 + 1.f, d.rowY(3) + 0.3f), GLFW_MOUSE_BUTTON_LEFT);
 		bool e = d.edits();
@@ -626,23 +723,31 @@ int main() {
 	}
 	printf("saving\n");
 	{
-		M a; a.generateSet(99, 40); a.nSeq = 33; a.seq[3].put(2, -3.7f, 3, 41); a.setMeter(3); a.endMode = 2; a.entry = 4; a.leadOnNext = true; a.leadNoPass = false;
-		a.ensemble(3); a.pl[5].mute = true; a.pl[6].oct = -2; a.gateLen = 10; a.seed = 0xF0000001u; a.sameChoices = true;
+		M a; a.generateSet(99, 40); a.nSeq = 33; a.seq[3].put(2, -3.7f, 3, 41); a.seq[4].reps = 13; a.setMeter(3); a.endMode = 2; a.entry = 4; a.leadOnNext = true; a.leadNoPass = false;
+		a.ensemble(3); a.pl[5].mute = true; a.pl[6].oct = -2; a.pl[3].gate = 2; a.pl[1].on = false; a.pl[7].on = true; a.seed = 0xF0000001u; a.sameChoices = true;
 		json_t* j = a.dataToJson();
 		M b; b.dataFromJson(j);
 		json_t* k = b.dataToJson();
 		check(json_equal(j, k), "everything comes back as it was saved");
-		check(b.seed == a.seed && b.seq[36].len == a.seq[36].len, "the seed, and the sequences past SEQUENCES, included");
+		check(b.seed == a.seed && b.seq[36].len == a.seq[36].len && b.seq[4].reps == 13 && b.seq[5].reps == 0, "the seed, the counts, and the sequences past SEQUENCES, included");
 		char* t = json_dumps(j, JSON_COMPACT); printf("        (%d sequences, %d bytes)\n", b.nSeq, (int)strlen(t)); free(t);
 		json_decref(j); json_decref(k);
 	}
+	{
+		// a patch from when a knob said how many channels, and one gate length did for all
+		M a; json_t* j = a.dataToJson(); json_t* ps = json_object_get(j, "players");
+		for (int p = 0; p < 8; p++) { json_object_del(json_array_get(ps, p), "on"); json_object_del(json_array_get(ps, p), "gate"); }
+		json_object_set_new(j, "gateLen", json_integer(7));
+		M b; b.params[M::PLAYERS_PARAM].setValue(6.f); b.dataFromJson(j); json_decref(j);
+		check(b.pl[5].on && !b.pl[6].on && b.pl[0].gate == 7 && b.pl[7].gate == 7, "an earlier patch opens with the channels and the gate length it had");
+	}
 	printf("cost\n");
 	{
-		Rig r; r.set(M::PLAYERS_PARAM, 8.f); r.set(M::STAY_PARAM, 1.f);
+		Rig r; chans(r.m, 8); stayBars(r.m, 2);
 		auto t = std::chrono::steady_clock::now();
 		for (int i = 0; i < 48000 * 20; i++) { r.m.inputs[M::CLOCK_INPUT].setVoltage(i % 3000 < 48 ? 10.f : 0.f); r.a.frame = i; r.m.process(r.a); }
 		double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count();
-		check(s / 20 < 0.01, string::f("%.2f%% of a core with eight players", 100 * s / 20));
+		check(s / 20 < 0.01, string::f("%.2f%% of a core with eight channels", 100 * s / 20));
 	}
 	printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
 	return fails != 0;

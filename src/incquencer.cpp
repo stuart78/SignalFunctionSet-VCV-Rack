@@ -14,56 +14,59 @@
 #include <vector>
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Incquencer: one numbered set of short sequences, and up to eight players who
+// Incquencer: one numbered set of short sequences, and up to eight channels that
 // each work through it at their own pace, after the way Terry Riley's "In C"
-// is performed. Player 1 is the lead. docs/incquencer-design.md has the
+// is performed. Channel 1 is the lead. docs/incquencer-design.md has the
 // reasoning; the rules in short:
 //
-//   A player repeats the sequence it is on and decides whether to move to the
+//   A channel repeats the sequence it is on and decides whether to move to the
 //   next one only at the end of a pass through it.
-//   STAY is how long a player stays on a sequence, VARY how much that differs
-//   from one stay to the next, SPREAD the greatest distance between the player
-//   at the front and the player at the back.
-//   Each player can also be tied to a lower-numbered one (BEHIND, AHEAD,
+//   Each sequence says how many times it is played. FOLLOW at its centre keeps
+//   to that; to the left channels move on early, to the right they stay longer,
+//   each by an amount drawn for that stay, up to 4 times either way. SPREAD is
+//   the greatest distance between the channel at the front and the one at the
+//   back.
+//   Each channel can also be tied to a lower-numbered one (BEHIND, AHEAD,
 //   FOLLOW, TOGETHER, APART, CANON). Lower numbers only, so there is never a
-//   circle of players waiting for each other, and going through the players in
+//   circle of channels waiting for each other, and going through the channels in
 //   order is enough to settle who moves.
 //
-// Every random choice is a hash of (seed, player, pass), so a run can be
+// Every random choice is a hash of (seed, channel, pass), so a run can be
 // repeated exactly from its seed.
 // ─────────────────────────────────────────────────────────────────────────────
 
-static const int IQ_P = 8;             // players
+static const int IQ_P = 8;             // channels
 static const int IQ_MAXSEQ = 64;       // sequences in the set
 static const int IQ_MAXBARS = 8;
 static const int IQ_MAXSTEP = IQ_MAXBARS * 20;   // 8 bars of 5/4 in sixteenths
+static const int IQ_MAXREPS = 64;     // times a sequence is played
 static const int IQ_RING = 256;        // half steps of history, for CANON
 static const int IQ_MAXBY = 16;
 
 enum IqRel { IQ_FREE, IQ_BEHIND, IQ_AHEAD, IQ_FOLLOW, IQ_TOGETHER, IQ_APART, IQ_CANON, IQ_NREL };
-static const char* const IQ_REL_NAME[IQ_NREL] = {"FREE", "BEHIND", "AHEAD", "FOLLOW", "TOGETHER", "APART", "CANON"};
+static const char* const IQ_REL_NAME[IQ_NREL] = {"IN ITS OWN TIME", "STAYS BEHIND", "STAYS AHEAD OF", "MOVES AFTER", "MOVES WITH", "KEEPS APART FROM", "COPIES"};
 static const char* const IQ_REL_LONG[IQ_NREL] = {
-	"Free: moves on in its own time",
-	"Behind: stays at least BY sequences behind",
-	"Ahead: moves on until it is BY sequences ahead, then in its own time",
-	"Follow: moves on BY passes after the other player does",
-	"Together: always on the other player's sequence",
-	"Apart: keeps at least BY sequences away",
-	"Canon: plays what the other player played BY beats ago"};
+	"In its own time",
+	"Stays behind another channel, by a number of sequences",
+	"Stays ahead of another channel, by a number of sequences",
+	"Moves on after another channel does, by a number of passes",
+	"Moves with another channel: always on the same sequence",
+	"Keeps apart from another channel, by a number of sequences",
+	"Copies another channel, a number of beats later"};
 
 static const int IQ_NPACE = 9;
 static const float IQ_PACE[IQ_NPACE] = {0.25f, 1.f / 3.f, 0.5f, 2.f / 3.f, 1.f, 1.5f, 2.f, 3.f, 4.f};
 static const char* const IQ_PACE_NAME[IQ_NPACE] = {"x1/4", "x1/3", "x1/2", "x2/3", "x1", "x1.5", "x2", "x3", "x4"};
 static const int IQ_NSPEED = 4;
 static const int IQ_SPEED_DIV[IQ_NSPEED] = {8, 4, 2, 1};   // half steps of the clock to a step of the sequence
-static const char* const IQ_SPEED_NAME[IQ_NSPEED] = {"/4", "/2", "x1", "x2"};
+static const char* const IQ_SPEED_NAME[IQ_NSPEED] = {"x1/4", "x1/2", "x1", "x2"};
 
 struct IqMeter { const char* name; int steps; int beat; };
 static const int IQ_NMETER = 6;
 static const IqMeter IQ_METER[IQ_NMETER] = {
 	{"2/4", 8, 4}, {"3/4", 12, 4}, {"4/4", 16, 4}, {"5/4", 20, 4}, {"6/8", 12, 6}, {"7/8", 14, 2}};
 
-enum IqEnd { IQ_END_TOGETHER, IQ_END_ROUND, IQ_END_STAY, IQ_END_STOP, IQ_NEND };
+enum IqEnd { IQ_END_TOGETHER, IQ_END_ROUND, IQ_END_STAY, IQ_END_STOP, IQ_END_EACH, IQ_NEND };
 static const char* const IQ_NOTE_NAME[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 
 static inline uint32_t iqMix(uint32_t h) {
@@ -72,9 +75,9 @@ static inline uint32_t iqMix(uint32_t h) {
 	h ^= h >> 16;
 	return h;
 }
-static inline float iqDraw(uint32_t seed, int player, uint32_t count, int kind) {
+static inline float iqDraw(uint32_t seed, int channel, uint32_t count, int kind) {
 	uint32_t h = iqMix(seed ^ 0x9E3779B9u);
-	h = iqMix(h ^ ((uint32_t)player * 0x85EBCA6Bu + (uint32_t)kind * 0xC2B2AE35u));
+	h = iqMix(h ^ ((uint32_t)channel * 0x85EBCA6Bu + (uint32_t)kind * 0xC2B2AE35u));
 	h = iqMix(h ^ count * 0x27D4EB2Fu);
 	return (float)(h >> 8) / 16777216.f;
 }
@@ -95,7 +98,12 @@ struct IqStep {
 };
 struct IqSeq {
 	int len = 16;           // steps
+	int reps = 0;           // times through before moving on; 0: as many as make 8 bars
 	IqStep st[IQ_MAXSTEP];
+
+	int times(int barSteps) const {
+		return reps > 0 ? reps : clamp((int)std::round(8.f * barSteps / std::max(1, len)), 1, IQ_MAXREPS);
+	}
 
 	bool empty() const {
 		for (int i = 0; i < len; i++) if (st[i].len) return false;
@@ -121,14 +129,16 @@ struct IqSeq {
 	void setLen(int n) { len = clamp(n, 1, IQ_MAXSTEP); }
 };
 
-struct IqPlayer {
+struct IqChannel {
 	int rel = IQ_FREE;
-	int to = 0;             // a lower-numbered player
+	int to = 0;             // a lower-numbered channel
 	int by = 1;
 	int pace = 4;
 	int oct = 0;
 	int speed = 2;
-	bool mute = false;
+	int gate = sfs::PW_100; // how long its gates are: a share of each note, or a trigger
+	bool on = false;        // takes part; off, it has no place in the set
+	bool mute = false;      // silent, but still moving through the set
 };
 
 // A compact way to write a sequence down: "pitch/steps", "-/steps" for a rest.
@@ -195,16 +205,31 @@ static int iqDegree(float semis, const sfs::BusScale& s) {
 	return rep * s.size + best;
 }
 
+static const float IQ_DETENT = 0.03f;    // FOLLOW this near its centre is at its centre
+// FOLLOW says what it does to a count rather than a percentage.
+static std::string iqFollowText(float v) {
+	float k = std::pow(4.f, std::fabs(v));
+	if (std::fabs(v) < IQ_DETENT) return "each sequence is played exactly its count";
+	return v > 0.f ? string::f("channels stay longer, up to %.1fx a sequence's count", k)
+	               : string::f("channels move on early, after as few as %.2gx a sequence's count", 1.f / k);
+}
+struct IqFollowQ : ParamQuantity {
+	std::string getDisplayValueString() override { return iqFollowText(getValue()); }
+	std::string getString() override { return "Follow: " + getDisplayValueString(); }
+};
+
+enum IqTab { IQT_SEQ, IQT_CH, IQT_MAP, IQT_N };                       // saved by number
+
 // ── the module ──────────────────────────────────────────────────────────────
 struct Incquencer : Module {
 	enum ParamId {
 		RUN_PARAM, RESET_PARAM, NEXT_PARAM, GATHER_PARAM,
-		PLAYERS_PARAM, STAY_PARAM, VARY_PARAM, SPREAD_PARAM, REST_PARAM,
+		PLAYERS_PARAM /*retired*/, STAY_PARAM, VARY_PARAM /*retired*/, SPREAD_PARAM, REST_PARAM,
 		ROOT_PARAM, SCALE_PARAM, PARAMS_LEN
 	};
 	enum InputId {
 		CLOCK_INPUT, RUN_INPUT, RESET_INPUT, NEXT_INPUT, GATHER_INPUT,
-		PLAYERS_INPUT, STAY_INPUT, VARY_INPUT, SPREAD_INPUT, REST_INPUT,
+		PLAYERS_INPUT /*retired*/, STAY_INPUT, VARY_INPUT /*retired*/, SPREAD_INPUT, REST_INPUT,
 		ROOT_INPUT, SCALE_INPUT, MUTE_INPUT, INPUTS_LEN
 	};
 	enum OutputId { VOCT_OUTPUT, GATE_OUTPUT, VEL_OUTPUT, POS_OUTPUT, MOVE_OUTPUT, EOC_OUTPUT, OUTPUTS_LEN };
@@ -213,29 +238,28 @@ struct Incquencer : Module {
 	// what the user wrote
 	IqSeq seq[IQ_MAXSEQ];
 	int nSeq = IQ_NSTARTER;
-	IqPlayer pl[IQ_P];
+	IqChannel pl[IQ_P];
 	int meter = 2;
 	int endMode = IQ_END_TOGETHER;
-	int entry = 0;                 // how players come in: IQ_ENTRY
+	int entry = 0;                 // how channels come in: IQ_ENTRY
 	bool leadNoPass = true;        // the lead's privileges
 	bool leadFreeSpread = false;
 	bool leadNoRest = true;
 	bool leadOnNext = false;
-	int gateLen = 7;               // 75% of the note
 	bool sameChoices = false;      // a reset repeats the run instead of drawing a new one
 	bool resetOnRun = false;
 	int rootCvMode = sfs::ROOT_CV_VOCT;
 	uint32_t seed = 1;
 
 	// the screen
-	int tab = 0, sel = 0, lenUnit = 0, rowBase = 0;
+	int tab = IQT_MAP, sel = 0, lenUnit = 0, rowBase = 0;
 	bool centre = true;           // nobody has scrolled yet: put the notes in the middle
 	bool viewFollow = false;
 
 	// ── where everyone is ───────────────────────────────────────────────
 	struct Run {
 		bool on = false;        // has come in
-		bool out = false;       // has finished and left ("Each player stops")
+		bool out = false;       // has finished and left ("Each channel stops")
 		bool done = false;      // has finished its stay on the last sequence
 		bool rest = false;      // sitting this pass out
 		bool held = false;      // wanted to move on and was not allowed to
@@ -245,9 +269,9 @@ struct Incquencer : Module {
 		int step = 0, cd = 0, div = 2;
 		bool fresh = true;      // no pass played yet since coming in
 		int passes = 0;         // finished on this sequence
-		int lag = 0;            // FOLLOW: passes since the other player moved
+		int lag = 0;            // FOLLOW: passes since the other channel moved
 		uint32_t count = 0;     // passes in all, for the draws
-		float u = 0.f;          // this stay's draw, -1..1
+		float u = 0.f;          // this stay's draw, 0..1: how much of FOLLOW it gets
 		int entryBar = 0;
 		int noteStep = -1;      // for the screen: the step that last sounded
 		int64_t noteT = -1;
@@ -261,8 +285,8 @@ struct Incquencer : Module {
 	int64_t gatherPos = -1;
 	int64_t lapDone = 0;           // laps everyone has finished, going round
 	bool gathering = false, gathered = false, finished = false;
-	int nPlay = 4;
-	float stayBars = 8.f, vary = 0.5f, restP = 0.f;
+	int nPlay = 4;                 // the highest channel that is on
+	float follow = 0.5f, restP = 0.f;
 	int spread = 3;
 	int root = 0;
 	sfs::BusScale sc;
@@ -270,7 +294,7 @@ struct Incquencer : Module {
 	double period = 0.125, sinceEdge = 0.0;
 	bool periodValid = false, oddDone = true, skipMeasure = true, wasRunning = false, silent = false;
 	int64_t now = 0;
-	std::atomic<int> cueReq{-1};   // sequence | player mask << 8, from the screen
+	std::atomic<int> cueReq{-1};   // sequence | channel mask << 8, from the screen
 	std::atomic<bool> seedReq{false};
 
 	// what the last import did, for the screen (UI thread only)
@@ -287,14 +311,13 @@ struct Incquencer : Module {
 		configSwitch(RUN_PARAM, 0.f, 1.f, 1.f, "Run", {"Stopped", "Running"});
 		configButton(RESET_PARAM, "Reset");
 		configButton(NEXT_PARAM, "Next (the lead moves on at the end of its pass)");
-		configSwitch(GATHER_PARAM, 0.f, 1.f, 0.f, "Gather (everyone moves up to the player at the front)", {"Off", "On"});
-		configParam(PLAYERS_PARAM, 1.f, (float)IQ_P, 4.f, "Players");
-		paramQuantities[PLAYERS_PARAM]->snapEnabled = true;
-		configParam(STAY_PARAM, 0.f, 6.f, 3.f, "Stay (how long a player stays on a sequence)", " bars", 2.f);
-		configParam(VARY_PARAM, 0.f, 1.f, 0.5f, "Vary (how much one stay differs from the next)", "%", 0.f, 100.f);
+		configSwitch(GATHER_PARAM, 0.f, 1.f, 0.f, "Gather (every channel moves up to the one at the front)", {"Off", "On"});
+		configParam(PLAYERS_PARAM, 1.f, (float)IQ_P, 4.f, "Channels (retired)");
+		configParam<IqFollowQ>(STAY_PARAM, -1.f, 1.f, 0.5f, "Follow");
+		configParam(VARY_PARAM, 0.f, 1.f, 0.5f, "Vary (retired)");
 		configParam(SPREAD_PARAM, 0.f, 8.f, 3.f, "Spread (most sequences between the front and the back)");
 		paramQuantities[SPREAD_PARAM]->snapEnabled = true;
-		configParam(REST_PARAM, 0.f, 1.f, 0.1f, "Rest (chance a player is silent for a pass)", "%", 0.f, 100.f);
+		configParam(REST_PARAM, 0.f, 1.f, 0.1f, "Rest (chance a channel is silent for a pass)", "%", 0.f, 100.f);
 		configSwitch(ROOT_PARAM, 0.f, 11.f, 0.f, "Root", {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"});
 		std::vector<std::string> names;
 		for (int i = 0; i < sfs::NUM_SCALES; i++) names.push_back(sfs::SCALES[i].longName);
@@ -302,25 +325,25 @@ struct Incquencer : Module {
 		configInput(CLOCK_INPUT, "Clock (one pulse per sixteenth)");
 		configInput(RUN_INPUT, "Run gate (overrides the RUN button when patched)");
 		configInput(RESET_INPUT, "Reset");
-		configInput(NEXT_INPUT, "Next (polyphonic: channel N moves player N on at the end of its pass)");
+		configInput(NEXT_INPUT, "Next (polyphonic: cable channel N moves channel N on at the end of its pass)");
 		configInput(GATHER_INPUT, "Gather gate (on while high)");
-		configInput(PLAYERS_INPUT, "Players CV (1V per player)");
-		configInput(STAY_INPUT, "Stay CV (1V doubles it)");
-		configInput(VARY_INPUT, "Vary CV (10% per volt)");
+		configInput(PLAYERS_INPUT, "(retired)");
+		configInput(STAY_INPUT, "Follow CV (5V = from the centre to either end)");
+		configInput(VARY_INPUT, "(retired)");
 		configInput(SPREAD_INPUT, "Spread CV (1V per sequence)");
 		configInput(REST_INPUT, "Rest CV (10% per volt)");
 		configInput(ROOT_INPUT, sfs::rootCvName(rootCvMode));
 		configInput(SCALE_INPUT, "Scale CV (1V per scale, or Key's scale bus)");
-		configInput(MUTE_INPUT, "Mute (polyphonic: channel N mutes player N; a mono cable mutes everyone)");
-		configOutput(VOCT_OUTPUT, "Pitch (channel N is player N)");
-		configOutput(GATE_OUTPUT, "Gate (channel N is player N)");
-		configOutput(VEL_OUTPUT, "Velocity (channel N is player N, 0-10V)");
-		configOutput(POS_OUTPUT, "Position (channel N is player N; 0V on the first sequence, 10V on the last)");
-		configOutput(MOVE_OUTPUT, "Move (a trigger on channel N when player N changes sequence)");
-		configOutput(EOC_OUTPUT, "End of cycle (everyone has finished the last sequence)");
+		configInput(MUTE_INPUT, "Mute (polyphonic: cable channel N mutes channel N; a mono cable mutes all of them)");
+		configOutput(VOCT_OUTPUT, "Pitch (polyphonic, 1V/oct)");
+		configOutput(GATE_OUTPUT, "Gate (polyphonic)");
+		configOutput(VEL_OUTPUT, "Velocity (polyphonic, 0-10V)");
+		configOutput(POS_OUTPUT, "Position (polyphonic; 0V on the first sequence, 10V on the last)");
+		configOutput(MOVE_OUTPUT, "Move (polyphonic; a trigger when a channel changes sequence)");
+		configOutput(EOC_OUTPUT, "End of cycle (every channel has finished the last sequence)");
 		sfs::busScaleFromIndex(0, sc);
 		starter();
-		defaultPlayers();
+		defaultChannels();
 		seed = random::u32();
 		rightExpander.producerMessage = new IncquencerMessage();
 		rightExpander.consumerMessage = new IncquencerMessage();
@@ -330,9 +353,9 @@ struct Incquencer : Module {
 		delete (IncquencerMessage*)rightExpander.consumerMessage;
 	}
 
-	void defaultPlayers() { for (int p = 0; p < IQ_P; p++) pl[p] = IqPlayer(); }
+	void defaultChannels() { for (int p = 0; p < IQ_P; p++) { pl[p] = IqChannel(); pl[p].on = p < 4; } }
 	void starter() {
-		for (int i = 0; i < IQ_MAXSEQ; i++) { seq[i].clear(); seq[i].len = 16; }
+		for (int i = 0; i < IQ_MAXSEQ; i++) { seq[i] = IqSeq(); }
 		for (int i = 0; i < IQ_NSTARTER; i++) iqParse(seq[i], IQ_STARTER[i].bars * 16, IQ_STARTER[i].notes);
 		nSeq = IQ_NSTARTER;
 	}
@@ -340,10 +363,10 @@ struct Incquencer : Module {
 	void onReset() override {
 		meter = 2; endMode = IQ_END_TOGETHER; entry = 0;
 		leadNoPass = true; leadFreeSpread = false; leadNoRest = true; leadOnNext = false;
-		gateLen = 7; sameChoices = false; resetOnRun = false;
-		tab = 0; sel = 0; lenUnit = 0; rowBase = 0; centre = true; viewFollow = false;
+		sameChoices = false; resetOnRun = false;
+		tab = IQT_MAP; sel = 0; lenUnit = 0; rowBase = 0; centre = true; viewFollow = false;
 		starter();
-		defaultPlayers();
+		defaultChannels();
 		doReset();
 	}
 
@@ -363,11 +386,12 @@ struct Incquencer : Module {
 	int barSteps() const { return IQ_METER[meter].steps; }
 	int count() const { return clamp(nSeq, 1, IQ_MAXSEQ); }
 	bool round() const { return endMode == IQ_END_ROUND; }
+	bool stops() const { return endMode == IQ_END_STOP || endMode == IQ_END_EACH; }
 	int seqOf(int p) const { return (int)(run[p].pos % count()); }
 	static int entryGap(int entry) { static const int B[6] = {0, 1, 2, 4, 8, 0}; return B[clamp(entry, 0, 5)]; }
 
 	// SPREAD at 0 puts everyone on the lead's sequence, whatever their own
-	// relation says, except a player in canon, who has no position of its own.
+	// relation says, except a channel in canon, who has no position of its own.
 	int rel(int p) const {
 		if (p == 0) return IQ_FREE;
 		int r = pl[p].rel;
@@ -375,27 +399,31 @@ struct Incquencer : Module {
 		if (spread == 0) return IQ_TOGETHER;
 		return r;
 	}
-	int to(int p) const { return (spread == 0 && pl[p].rel != IQ_CANON) ? 0 : clamp(pl[p].to, 0, std::max(0, p - 1)); }
+	int first() const { for (int p = 0; p < IQ_P; p++) if (pl[p].on) return p; return 0; }
+	int to(int p) const { return (spread == 0 && pl[p].rel != IQ_CANON) ? std::min(first(), p) : clamp(pl[p].to, 0, std::max(0, p - 1)); }
 
-	// passes a player makes on sequence q before it is ready to move on
+	// Passes a channel makes on sequence q before it is ready to move on: the
+	// number the sequence says, times the channel's own REPEATS, and then FOLLOW:
+	// exactly that at its centre, fewer to the left and more to the right, by a
+	// share of the knob drawn for each stay. A channel at x2 makes twice as many
+	// passes, so that it stays as long as the others.
 	int need(int p, int q) const {
 		const Run& r = run[p];
-		float bars = (float)(seq[q].len * r.div) / (float)(2 * barSteps());
-		float want = stayBars * IQ_PACE[clamp(pl[p].pace, 0, IQ_NPACE - 1)] * std::pow(4.f, r.u * vary);
-		return std::max(1, (int)std::round(want / std::max(bars, 0.01f)));
+		float want = seq[q].times(barSteps()) * IQ_PACE[clamp(pl[p].pace, 0, IQ_NPACE - 1)] * 2.f / std::max(1, r.div);
+		return std::max(1, (int)std::round(want * std::pow(4.f, follow * r.u)));
 	}
 	int need(int p) const { return need(p, seqOf(p)); }
 
-	// Is player p kept from moving on by its own relation, or by the lead?
+	// Is channel p kept from moving on by its own relation, or by the lead?
 	// Someone held this way does not hold up the others through SPREAD, or a
-	// player told to stay five behind would stop everybody at SPREAD 3.
+	// channel told to stay five behind would stop everybody at SPREAD 3.
 	bool capped(int p) const {
 		if (p == 0) return false;
 		const Run& r = run[p];
 		int k = rel(p), t = to(p);
 		const Run& o = run[t];
 		int64_t last = count() - 1;
-		// once the other player is on the last sequence there is nowhere further
+		// once the other channel is on the last sequence there is nowhere further
 		// for it to go, so everyone can come up to it
 		bool relax = !round() && o.pos >= last;
 		if (o.on) {
@@ -424,7 +452,7 @@ struct Incquencer : Module {
 	void newStay(int p) {
 		Run& r = run[p];
 		r.passes = 0; r.lag = 0; r.held = false; r.next = false;
-		r.u = 2.f * iqDraw(seed, p, r.count, 1) - 1.f;
+		r.u = iqDraw(seed, p, r.count, 1);
 	}
 	void go(int p, int64_t pos) {
 		Run& r = run[p];
@@ -512,12 +540,12 @@ struct Incquencer : Module {
 		vOut[p] = pitchOf(p, st.pitch);
 		velOut[p] = 0.1f * st.vel;
 		int n = std::min((int)st.len, S.len - s);
-		sfs::firePulse(gate[p], gateLen, (float)(n * div * 0.5 * period));
+		sfs::firePulse(gate[p], pl[p].gate, (float)(n * div * 0.5 * period));
 	}
 
 	int64_t front() const { int64_t lo, hi; range(lo, hi); return hi == INT64_MIN ? 0 : hi; }
 
-	// Half a step of the clock: x2 players land on every one, the others on
+	// Half a step of the clock: x2 channels land on every one, the others on
 	// every second, fourth or eighth.
 	void halfTick() {
 		h++;
@@ -533,6 +561,11 @@ struct Incquencer : Module {
 		if (!round())
 			for (int p = 0; p < IQ_P; p++) run[p].pos %= N;
 
+		// the menu's way of ending was changed after some had stopped
+		if (!stops())
+			for (int p = 0; p < IQ_P; p++)
+				if (run[p].out) { run[p].out = false; run[p].step = IQ_MAXSTEP; run[p].cd = 1; finished = false; }
+
 		int cq = cueReq.exchange(-1);
 		if (cq >= 0)
 			for (int p = 0; p < IQ_P; p++) if ((cq >> 8) & (1 << p)) {
@@ -546,16 +579,17 @@ struct Incquencer : Module {
 			for (int p = 0; p < IQ_P; p++) newStay(p);
 		}
 
-		// coming in, on a bar line, where the player furthest back is
+		// coming in, on a bar line, where the channel furthest back is
 		int bar2 = 2 * barSteps();
 		if (h % bar2 == 0) {
-			int bar = (int)(h / bar2);
+			int bar = (int)(h / bar2), turn = 0;
 			for (int p = 0; p < nPlay; p++) {
+				if (!pl[p].on) continue;
 				Run& r = run[p];
-				if (r.on || (finished && endMode == IQ_END_STOP)) continue;
-				int gap = entryGap(entry);
-				int at = p * gap;
-				if (entry == 5) at = p == 0 ? 0 : (int)(iqDraw(seed, p, 0, 3) * 9.f);
+				int at = turn * entryGap(entry);
+				if (entry == 5) at = turn == 0 ? 0 : (int)(iqDraw(seed, p, 0, 3) * 9.f);
+				turn++;
+				if (r.on || (finished && stops())) continue;
 				if (bar < at) continue;
 				int64_t lo = INT64_MAX;
 				for (int o = 0; o < nPlay; o++) if (run[o].on && !run[o].out) lo = std::min(lo, run[o].pos);
@@ -575,7 +609,7 @@ struct Incquencer : Module {
 			bool end = r.fresh || r.step >= seq[seqOf(p)].len;
 			if (end) {
 				int d = IQ_SPEED_DIV[clamp(pl[p].speed, 0, IQ_NSPEED - 1)];
-				// a player coming back from x2 waits for the clock's own step
+				// a channel coming back from x2 waits for the clock's own step
 				if (d > 1 && (h & 1)) { r.cd = 1; continue; }
 				if (!r.fresh) decide(p);
 				r.fresh = false;
@@ -611,7 +645,9 @@ struct Incquencer : Module {
 			}
 			if (endMode == IQ_END_STAY && any && all && !finished) { finished = true; eocPulse.trigger(1e-3f); }
 			if (endMode == IQ_END_STAY && any && !all) finished = false;
-			if (endMode == IQ_END_STOP && any && arrived) {
+			// out at the end of a pass: each as it finishes, or once the last one
+			// has got there
+			if (stops() && any && (arrived || endMode == IQ_END_EACH)) {
 				for (int p = 0; p < nPlay; p++) {
 					Run& r = run[p];
 					if (r.on && !r.out && r.done && due[p] && r.step == 0) { r.out = true; due[p] = false; }
@@ -661,10 +697,19 @@ struct Incquencer : Module {
 			if (run[p].on && !run[p].out && rel(p) != IQ_CANON && run[p].pos < gatherPos) gathered = false;
 	}
 
+	// the cables carry channels up to the highest one that is on; one switched
+	// off comes back in as a new one would
+	void countOn() {
+		nPlay = 1;
+		for (int p = 0; p < IQ_P; p++) {
+			if (pl[p].on) nPlay = p + 1;
+			else if (run[p].on) { run[p] = Run(); gate[p].reset(); }
+		}
+	}
 	void readKnobs() {
-		nPlay = clamp((int)std::round(params[PLAYERS_PARAM].getValue() + inputs[PLAYERS_INPUT].getVoltage()), 1, IQ_P);
-		stayBars = std::pow(2.f, clamp(params[STAY_PARAM].getValue() + inputs[STAY_INPUT].getVoltage(), 0.f, 6.f));
-		vary = clamp(params[VARY_PARAM].getValue() + 0.1f * inputs[VARY_INPUT].getVoltage(), 0.f, 1.f);
+		countOn();
+		follow = clamp(params[STAY_PARAM].getValue() + 0.2f * inputs[STAY_INPUT].getVoltage(), -1.f, 1.f);
+		if (std::fabs(follow) < IQ_DETENT) follow = 0.f;
 		spread = clamp((int)std::round(params[SPREAD_PARAM].getValue() + inputs[SPREAD_INPUT].getVoltage()), 0, 8);
 		restP = clamp(params[REST_PARAM].getValue() + 0.1f * inputs[REST_INPUT].getVoltage(), 0.f, 1.f);
 		int r = (int)std::round(params[ROOT_PARAM].getValue());
@@ -734,7 +779,7 @@ struct Incquencer : Module {
 		for (int p = 0; p < IQ_P; p++) {
 			bool g = gate[p].process(dt);
 			bool mv = movePulse[p].process(dt);
-			bool in = p < nPlay;
+			bool in = pl[p].on;
 			float v[IQO_NCOL] = {};
 			v[IQO_VOCT] = vOut[p];
 			v[IQO_VEL] = velOut[p];
@@ -742,15 +787,13 @@ struct Incquencer : Module {
 				v[IQO_GATE] = g && !muted(p) ? 10.f : 0.f;
 				v[IQO_POS] = N > 1 ? 10.f * (float)seqOf(p) / (float)(N - 1) : 0.f;
 				v[IQO_MOVE] = mv ? 10.f : 0.f;
-				for (int c = 0; c < IQO_NCOL; c++) outputs[VOCT_OUTPUT + c].setVoltage(v[c], p);
 			}
+			for (int c = 0; p < nPlay && c < IQO_NCOL; c++) outputs[VOCT_OUTPUT + c].setVoltage(v[c], p);
 			if (msg) for (int c = 0; c < IQO_NCOL; c++) msg->v[c][p] = v[c];
 		}
 		if (msg) rightExpander.requestMessageFlip();
 		outputs[EOC_OUTPUT].setVoltage(eocPulse.process(dt) ? 10.f : 0.f);
 		if ((now & 63) == 0) {
-			// a player taken away comes back in as a new one would
-			for (int p = nPlay; p < IQ_P; p++) if (run[p].on) { run[p] = Run(); gate[p].reset(); }
 			lights[RUN_LIGHT].setBrightness(running ? 1.f : 0.f);
 			lights[GATHER_LIGHT].setBrightness(gathering ? (gathered ? 1.f : 0.35f) : 0.f);
 		}
@@ -795,7 +838,7 @@ struct Incquencer : Module {
 	}
 
 	// The next sequence as a change to the last: the way one neighbour grows
-	// out of another is what lets players on different ones sound together.
+	// out of another is what lets channels on different ones sound together.
 	void varyCell(IqSeq& q, IqRng& g, const sfs::BusScale& s) {
 		int spb = barSteps();
 		int edits = 1 + g.below(3);
@@ -959,7 +1002,7 @@ struct Incquencer : Module {
 		if (where == TO_ONE) { at = sel; seq[sel] = c.seqs[0]; used = 1; }
 		else {
 			if (where == TO_SET) {
-				for (int i = 0; i < IQ_MAXSEQ; i++) { seq[i].clear(); seq[i].len = 16; }
+				for (int i = 0; i < IQ_MAXSEQ; i++) { seq[i] = IqSeq(); }
 				for (int i = 0; i < IQ_NMETER; i++)
 					if (string::f("%d/%d", f.sigs[0].num, f.sigs[0].den) == IQ_METER[i].name) meter = i;
 			}
@@ -1032,13 +1075,14 @@ struct Incquencer : Module {
 			seq[i].setLen(std::min(IQ_MAXBARS, std::max(1, (int)std::round((float)seq[i].len / from))) * b);
 	}
 
-	// ── ensembles: every player's relation at once ──────────────────────
+	// ── ensembles: every channel's relation at once ──────────────────────
 	void ensemble(int e) {
 		for (int p = 0; p < IQ_P; p++) {
-			IqPlayer& k = pl[p];
-			bool m = k.mute;
-			k = IqPlayer();
-			k.mute = m;
+			IqChannel& k = pl[p];
+			bool m = k.mute, on = k.on;
+			int g = k.gate;
+			k = IqChannel();
+			k.mute = m; k.on = on; k.gate = g;
 			if (p == 0) continue;
 			switch (e) {
 				case 1: k.rel = IQ_BEHIND; k.to = p - 1; k.by = 1; break;
@@ -1061,6 +1105,7 @@ struct Incquencer : Module {
 		for (int i = 0; i < top; i++) {
 			json_t* q = json_object();
 			json_object_set_new(q, "len", json_integer(seq[i].len));
+			if (seq[i].reps) json_object_set_new(q, "times", json_integer(seq[i].reps));
 			json_t* ns = json_array();
 			for (int s = 0; s < IQ_MAXSTEP; s++) {
 				const IqStep& st = seq[i].st[s];
@@ -1086,6 +1131,8 @@ struct Incquencer : Module {
 			json_object_set_new(k, "pace", json_integer(pl[p].pace));
 			json_object_set_new(k, "octave", json_integer(pl[p].oct));
 			json_object_set_new(k, "speed", json_integer(pl[p].speed));
+			json_object_set_new(k, "gate", json_integer(pl[p].gate));
+			json_object_set_new(k, "on", json_boolean(pl[p].on));
 			json_object_set_new(k, "mute", json_boolean(pl[p].mute));
 			json_array_append_new(ps, k);
 		}
@@ -1097,7 +1144,6 @@ struct Incquencer : Module {
 		json_object_set_new(r, "leadFreeSpread", json_boolean(leadFreeSpread));
 		json_object_set_new(r, "leadNoRest", json_boolean(leadNoRest));
 		json_object_set_new(r, "leadOnNext", json_boolean(leadOnNext));
-		json_object_set_new(r, "gateLen", json_integer(gateLen));
 		json_object_set_new(r, "sameChoices", json_boolean(sameChoices));
 		json_object_set_new(r, "resetOnRun", json_boolean(resetOnRun));
 		json_object_set_new(r, "seed", json_integer((json_int_t)seed));
@@ -1120,10 +1166,11 @@ struct Incquencer : Module {
 	}
 	void dataFromJson(json_t* r) override {
 		if (json_t* qs = json_object_get(r, "sequences")) {
-			for (int i = 0; i < IQ_MAXSEQ; i++) { seq[i].clear(); seq[i].len = 16; }
+			for (int i = 0; i < IQ_MAXSEQ; i++) { seq[i] = IqSeq(); }
 			for (int i = 0; i < std::min(IQ_MAXSEQ, (int)json_array_size(qs)); i++) {
 				json_t* q = json_array_get(qs, i);
 				seq[i].len = gi(q, "len", 16, 1, IQ_MAXSTEP);
+				seq[i].reps = gi(q, "times", 0, 0, IQ_MAXREPS);
 				json_t* ns = json_object_get(q, "notes");
 				for (size_t n = 0; n < json_array_size(ns); n++) {
 					json_t* a = json_array_get(ns, n);
@@ -1146,6 +1193,10 @@ struct Incquencer : Module {
 				pl[p].pace = gi(k, "pace", 4, 0, IQ_NPACE - 1);
 				pl[p].oct = gi(k, "octave", 0, -3, 3);
 				pl[p].speed = gi(k, "speed", 2, 0, IQ_NSPEED - 1);
+				// one length for every channel, in a patch from before they had their own
+				pl[p].gate = gi(k, "gate", gi(r, "gateLen", sfs::PW_100, 0, sfs::NUM_PULSE_WIDTHS - 1), 0, sfs::NUM_PULSE_WIDTHS - 1);
+				// saved when a knob said how many: that many, from the first
+				pl[p].on = gb(k, "on", p < (int)std::round(params[PLAYERS_PARAM].getValue()));
 				pl[p].mute = gb(k, "mute", false);
 			}
 		meter = gi(r, "meter", 2, 0, IQ_NMETER - 1);
@@ -1155,11 +1206,10 @@ struct Incquencer : Module {
 		leadFreeSpread = gb(r, "leadFreeSpread", false);
 		leadNoRest = gb(r, "leadNoRest", true);
 		leadOnNext = gb(r, "leadOnNext", false);
-		gateLen = gi(r, "gateLen", 7, 0, sfs::NUM_PULSE_WIDTHS - 1);
 		sameChoices = gb(r, "sameChoices", false);
 		resetOnRun = gb(r, "resetOnRun", false);
 		if (json_t* v = json_object_get(r, "seed")) seed = (uint32_t)json_integer_value(v);
-		tab = gi(r, "tab", 0, 0, 2);
+		tab = gi(r, "tab", IQT_MAP, 0, IQT_N - 1);
 		sel = gi(r, "sel", 0, 0, nSeq - 1);
 		lenUnit = gi(r, "lenUnit", 0, 0, 2);
 		rowBase = gi(r, "rowBase", 0, -200, 200);
@@ -1181,33 +1231,50 @@ struct Incquencer : Module {
 static const float IQ_SX = 5.08f, IQ_SY = 10.16f, IQ_SW = 162.56f, IQ_SH = 68.58f;
 static const float IQ_HY = 1.5f, IQ_HH = 4.2f;                        // the header row
 static const float IQ_X0 = 8.2f, IQ_XW = 152.8f;                      // what the strip, the map and the roll share
-static const float IQ_TY = 6.7f, IQ_TH = 3.6f;                        // the strip: the map in small, over the other tabs
-static const float IQ_MNUM = 8.5f, IQ_MY = 10.8f, IQ_MP = 7.06f, IQ_MH = 6.6f;     // the map, on its own tab
-static const float IQ_RY = 11.8f, IQ_RH = 44.4f;                      // the piano roll
+static const float IQ_TY = 6.6f, IQ_TH = 8.f, IQ_TN = 5.2f;           // the strip over the roll: notes above, channels below
+static const float IQ_MNUM = 8.3f, IQ_MT = 9.9f, IQ_MTH = 5.f;        // the arrangement: numbers, notes, and
+static const float IQ_MY = 15.9f, IQ_MP = 6.42f, IQ_MH = 5.9f;        // a row for each channel
+static const float IQ_RY = 15.6f, IQ_RH = 40.6f;                      // the piano roll
 static const float IQ_VY = 57.4f, IQ_VH = 9.5f;                       // velocity
-static const float IQ_PHEAD = 13.2f, IQ_PY = 15.3f, IQ_PP = 6.49f, IQ_PH = 5.9f;   // the players
-enum IqTab { IQT_SEQ, IQT_PLAYERS, IQT_MAP, IQT_N };                  // saved by number
+static const float IQ_PHEAD = 8.4f, IQ_PY = 10.3f, IQ_PP = 5.85f, IQ_PH = 5.3f;    // the channels
+static const float IQ_LY = 58.2f, IQ_LH = 4.4f, IQ_HELP = 65.6f;      // the lead's switches, and a line of help
 struct IqCol { float x, w; const char* name; };
-enum { IQC_NUM, IQC_REL, IQC_TO, IQC_BY, IQC_PACE, IQC_SPEED, IQC_OCT, IQC_N };
+enum { IQC_NUM, IQC_REL, IQC_TO, IQC_BY, IQC_PACE, IQC_SPEED, IQC_OCT, IQC_GATE, IQC_NOW, IQC_N };
 static const IqCol IQ_COLS[IQC_N] = {
-	{1.5f, 5.6f, ""}, {8.2f, 14.6f, "RELATION"}, {23.6f, 8.f, "TO"}, {32.4f, 8.f, "BY"},
-	{41.2f, 9.4f, "PACE"}, {51.4f, 9.4f, "SPEED"}, {61.6f, 9.4f, "OCT"}};
-static const float IQ_SAY_X = 73.2f;
-static const float IQ_PRIV_X = 73.2f, IQ_PRIV_P = 22.2f, IQ_PRIV_W = 21.4f;
-static const char* const IQ_PRIV_NAME[4] = {"NO ONE PASSES", "IGNORES SPREAD", "NEVER RESTS", "MOVES ON NEXT"};
+	{1.5f, 9.6f, "CHANNEL"}, {11.8f, 26.4f, "HOW IT MOVES ON"}, {38.9f, 20.6f, "WHICH CHANNEL"}, {60.2f, 24.4f, "BY"},
+	{85.3f, 13.f, "REPEATS"}, {99.f, 13.f, "SPEED"}, {112.7f, 11.4f, "OCTAVE"}, {124.8f, 13.6f, "GATE"}, {139.1f, 22.f, "NOW"}};
+// gate lengths from the shortest up, and what a cell calls them
+static int iqGateAt(int idx) {
+	for (int i = 0; i < sfs::NUM_PULSE_WIDTHS; i++) if (sfs::PULSE_MENU_ORDER[i] == idx) return i;
+	return sfs::NUM_PULSE_WIDTHS - 1;
+}
+static std::string iqGateText(int idx) {
+	idx = clamp(idx, 0, sfs::NUM_PULSE_WIDTHS - 1);
+	return sfs::pulseIsDuty(idx) ? string::f("%.3g%%", 100.f * sfs::PULSE_DUTIES[idx]) : string::f("%.3g ms", 1000.f * sfs::PULSE_WIDTHS[idx]);
+}
+static const float IQ_CARROW = 3.4f;       // the part of a cell at either end that is its arrow
+static const float IQ_REPS_X = 104.5f;     // the PLAY N TIMES slider in the header
+static const float IQ_PRIV_X = 17.5f, IQ_PRIV_P = 36.f, IQ_PRIV_W = 35.2f;
+static const char* const IQ_PRIV_NAME[4] = {"NO CHANNEL PASSES IT", "IGNORES SPREAD", "NEVER RESTS", "MOVES ONLY ON NEXT"};
+static const char* const IQ_PRIV_HELP[4] = {
+	"On: no channel goes past the lead's sequence, except one set to stay ahead of it",
+	"On: the lead moves on even when that puts it more than SPREAD ahead of the last channel",
+	"On: REST never silences the lead",
+	"On: the lead stays where it is until NEXT is pressed or triggered"};
 
 static IqSeq& iqClip() { static IqSeq c; return c; }
 static bool& iqClipSet() { static bool b = false; return b; }
 
 static Incquencer* incquencerPreview() {
 	Incquencer* m = new Incquencer();
-	m->params[Incquencer::PLAYERS_PARAM].setValue(6.f);
-	m->params[Incquencer::STAY_PARAM].setValue(2.f);
-	m->params[Incquencer::SPREAD_PARAM].setValue(4.f);
+	for (int p = 0; p < 6; p++) m->pl[p].on = true;
+	for (int i = 0; i < IQ_MAXSEQ; i++) m->seq[i].reps = std::max(1, (int)std::round(4.f * m->barSteps() / m->seq[i].len));
+	m->params[Incquencer::SPREAD_PARAM].setValue(5.f);
+	m->params[Incquencer::STAY_PARAM].setValue(1.f);
 	m->readKnobs();
-	m->seed = 12;
+	m->seed = 13;
 	// the engine's own half steps, with no audio between them
-	for (int i = 0; i < 2 * 16 * 20 + 11; i++) m->halfTick();
+	for (int i = 0; i < 2 * 16 * 36 + 11; i++) m->halfTick();
 	m->sel = 5;
 	return m;
 }
@@ -1352,7 +1419,7 @@ struct IncquencerDisplay : OpaqueWidget {
 	Incquencer* module = nullptr;
 	sfs::PreviewInstance<Incquencer> preview;
 	std::shared_ptr<Font> font;
-	enum Drag { D_NONE, D_COUNT, D_LEN, D_SCROLL, D_NOTE, D_MOVE, D_SIZE, D_VEL, D_CELL, D_MAP };
+	enum Drag { D_NONE, D_COUNT, D_LEN, D_REPS, D_SCROLL, D_NOTE, D_MOVE, D_SIZE, D_VEL, D_CELL, D_MAP };
 	Drag drag = D_NONE;
 	Vec dragPos;
 	float dragVal = 0.f;
@@ -1369,9 +1436,52 @@ struct IncquencerDisplay : OpaqueWidget {
 	static bool in(Vec p, float x, float y, float w, float h) { return p.x >= x && p.x < x + w && p.y >= y && p.y < y + h; }
 
 	// header fields
-		static float tabX(int t) { return 1.5f + t * 17.2f; }
-	static constexpr float TAB_W = 16.4f;
-	static constexpr float LEN_X = 64.2f, LEN_W = 20.f, CNT_X = 139.f, CNT_W = 22.f;
+	static float tabX(int t) { return t == IQT_MAP ? 1.5f : t == IQT_SEQ ? 19.5f : 33.f; }
+	static float tabW(int t) { return t == IQT_MAP ? 17.4f : 12.9f; }
+	// The two sliders: a line with a handle, and an arrow at either end for one
+	// more or one fewer.
+	struct Slider { float x, w; int lo, hi; float v; };
+	static constexpr float ARROW = 2.5f;          // from the end of the line to the middle of its arrow
+	Slider lenSlider() {
+		return {67.f, 14.f, 1, IQ_MAXBARS * module->barSteps() / unit(), (float)S().len / unit()};
+	}
+	Slider repsSlider() { return {IQ_REPS_X, 14.f, 1, IQ_MAXREPS, (float)S().times(module->barSteps())}; }
+	Slider cntSlider() { return {141.f, 17.f, 1, IQ_MAXSEQ, (float)module->nSeq}; }
+	Slider sliderOf(int d) { return d == D_LEN ? lenSlider() : d == D_REPS ? repsSlider() : cntSlider(); }
+	static float slideX(const Slider& l) { return l.x + l.w * clamp((l.v - l.lo) / std::max(1, l.hi - l.lo), 0.f, 1.f); }
+	static int slideV(const Slider& l, float x) {
+		return clamp((int)std::round(l.lo + (x - l.x) / l.w * (l.hi - l.lo)), l.lo, l.hi);
+	}
+	void slideSet(int d, int v) {
+		Incquencer* m = module;
+		if (d == D_LEN) S().setLen(v * unit());
+		else if (d == D_REPS) S().reps = v;
+		else { m->nSeq = v; m->sel = clamp(m->sel, 0, m->nSeq - 1); }
+	}
+	// -1 and 1 the arrows, 2 the line, 0 neither
+	static int slideHit(const Slider& l, Vec p) {
+		if (!in(p, l.x - ARROW - 1.3f, IQ_HY, l.w + 2.f * ARROW + 2.6f, IQ_HH)) return 0;
+		return p.x < l.x - 1.2f ? -1 : p.x >= l.x + l.w + 1.2f ? 1 : 2;
+	}
+	bool slidePress(const Slider& l, Vec p, int d) {
+		int hit = slideHit(l, p);
+		if (!hit) return false;
+		drag = (Drag)d;
+		grab = NAN;
+		if (hit != 2) {                           // one more or fewer; a length between two goes to the next
+			int v = hit > 0 ? (int)std::floor(l.v + 1e-3f) + 1 : (int)std::ceil(l.v - 1e-3f) - 1;
+			slideSet(d, clamp(v, l.lo, l.hi));
+			return true;
+		}
+		grab = slideX(l) - p.x;
+		// a press away from the handle brings it there
+		if (std::fabs(grab) > 1.3f) { grab = 0.f; slideSet(d, slideV(l, p.x)); }
+		return true;
+	}
+	float grab = 0.f;             // the handle from the pointer; NAN while an arrow is held
+	Vec mouse = Vec(-1.f, -1.f);
+	void onHover(const HoverEvent& e) override { mouse = e.pos.div(s()); OpaqueWidget::onHover(e); }
+	void onLeave(const LeaveEvent& e) override { mouse = Vec(-1.f, -1.f); OpaqueWidget::onLeave(e); }
 
 	// the roll
 	int rows() const { return clamp(3 * module->sc.size + 1, 16, 25); }
@@ -1396,6 +1506,7 @@ struct IncquencerDisplay : OpaqueWidget {
 	void select(int q) { module->sel = clamp(q, 0, module->count() - 1); fit(); }
 
 	int mapCol(Vec p) {
+		if (module->tab == IQT_CH) return -1;
 		float bottom = module->tab == IQT_MAP ? IQ_MY + IQ_P * IQ_MP : IQ_TY + IQ_TH + 0.3f;
 		return in(p, IQ_X0, 6.f, IQ_XW, bottom - 6.f) ? colX(p) : -1;
 	}
@@ -1433,40 +1544,73 @@ struct IncquencerDisplay : OpaqueWidget {
 		menu->addChild(createMenuItem("Up an octave", "", [=]() { iqEdit(m, "up an octave", [=]() { m->transposeSeq(q, 0, 1); }); }));
 		menu->addChild(createMenuItem("Down an octave", "", [=]() { iqEdit(m, "down an octave", [=]() { m->transposeSeq(q, 0, -1); }); }));
 		menu->addChild(new MenuSeparator);
-		menu->addChild(createMenuItem("Everyone goes to this sequence", "at the end of a pass", [=]() { m->cueReq = q | 0xFF00; }));
-		menu->addChild(createSubmenuItem("One player goes to this sequence", "", [=](ui::Menu* sm) {
-			for (int p = 0; p < m->nPlay; p++)
-				sm->addChild(createMenuItem(string::f("Player %d", p + 1), "", [=]() { m->cueReq = q | (1 << (8 + p)); }));
+		menu->addChild(createMenuItem("Every channel goes to this sequence", "at the end of a pass", [=]() { m->cueReq = q | 0xFF00; }));
+		menu->addChild(createSubmenuItem("One channel goes to this sequence", "", [=](ui::Menu* sm) {
+			for (int p = 0; p < IQ_P; p++) if (m->pl[p].on)
+				sm->addChild(createMenuItem(string::f("Channel %d", p + 1), "", [=]() { m->cueReq = q | (1 << (8 + p)); }));
 		}));
 	}
 
-	void relMenu(int p) {
+	// every value a cell can have
+	void cellMenu(int p, int c) {
 		Incquencer* m = module;
 		ui::Menu* menu = createMenu();
-		menu->addChild(createMenuLabel(string::f("Player %d", p + 1)));
-		for (int r = 0; r < IQ_NREL; r++)
-			menu->addChild(createCheckMenuItem(IQ_REL_LONG[r], "",
-				[=]() { return m->pl[p].rel == r; }, [=]() { m->pl[p].rel = r; }));
+		menu->addChild(createMenuLabel(c == IQC_REL ? string::f("How channel %d moves on", p + 1)
+			: string::f("Channel %d: %s", p + 1, string::lowercase(IQ_COLS[c].name).c_str())));
+		if (c == IQC_REL) {
+			for (int r = 0; r < IQ_NREL; r++)
+				menu->addChild(createCheckMenuItem(IQ_REL_LONG[r], "",
+					[=]() { return m->pl[p].rel == r; }, [=]() { iqEdit(m, "set relation", [=]() { m->pl[p].rel = r; }); }));
+			return;
+		}
+		int lo, hi;
+		cellRange(p, c, lo, hi);
+		int d = c == IQC_OCT ? -1 : 1;            // the highest octave at the top
+		for (int v = d < 0 ? hi : lo; v >= lo && v <= hi; v += d)
+			menu->addChild(createCheckMenuItem(cellText(p, c, v), "",
+				[=]() { return cellGet(p, c) == v; }, [=]() { iqEdit(m, "set channel", [=]() { cellSet(p, c, v); }); }));
+	}
+	void channelMenu(int p) {
+		Incquencer* m = module;
+		ui::Menu* menu = createMenu();
+		menu->addChild(createMenuLabel(string::f("Channel %d", p + 1)));
+		menu->addChild(createBoolPtrMenuItem("On", "", &m->pl[p].on));
+		menu->addChild(createBoolPtrMenuItem("Muted (silent, but still moves through the set)", "", &m->pl[p].mute));
 	}
 
-	// ── players: one value a cell, dragged up and down ──────────────────
-	float* none() { return nullptr; }
+	// ── channels: one value a cell, dragged up and down ──────────────────
 	int cellGet(int p, int c) {
-		const IqPlayer& k = module->pl[p];
+		const IqChannel& k = module->pl[p];
 		switch (c) {
 			case IQC_TO: return k.to; case IQC_BY: return k.by; case IQC_PACE: return k.pace;
 			case IQC_SPEED: return k.speed; case IQC_OCT: return k.oct;
+			case IQC_GATE: return iqGateAt(k.gate);
 		}
 		return 0;
 	}
-	void cellSet(int p, int c, int v) {
-		IqPlayer& k = module->pl[p];
+	void cellRange(int p, int c, int& lo, int& hi) const {
+		lo = 0; hi = 0;
 		switch (c) {
-			case IQC_TO: k.to = clamp(v, 0, std::max(0, p - 1)); break;
-			case IQC_BY: k.by = clamp(v, 0, IQ_MAXBY); break;
-			case IQC_PACE: k.pace = clamp(v, 0, IQ_NPACE - 1); break;
-			case IQC_SPEED: k.speed = clamp(v, 0, IQ_NSPEED - 1); break;
-			case IQC_OCT: k.oct = clamp(v, -3, 3); break;
+			case IQC_TO: hi = std::max(0, p - 1); break;
+			case IQC_BY: hi = IQ_MAXBY; break;
+			case IQC_PACE: hi = IQ_NPACE - 1; break;
+			case IQC_SPEED: hi = IQ_NSPEED - 1; break;
+			case IQC_OCT: lo = -3; hi = 3; break;
+			case IQC_GATE: hi = sfs::NUM_PULSE_WIDTHS - 1; break;
+		}
+	}
+	void cellSet(int p, int c, int v) {
+		IqChannel& k = module->pl[p];
+		int lo, hi;
+		cellRange(p, c, lo, hi);
+		v = clamp(v, lo, hi);
+		switch (c) {
+			case IQC_TO: k.to = v; break;
+			case IQC_BY: k.by = v; break;
+			case IQC_PACE: k.pace = v; break;
+			case IQC_SPEED: k.speed = v; break;
+			case IQC_OCT: k.oct = v; break;
+			case IQC_GATE: k.gate = sfs::PULSE_MENU_ORDER[v]; break;
 		}
 	}
 	bool cellUsed(int p, int c) {
@@ -1476,43 +1620,93 @@ struct IncquencerDisplay : OpaqueWidget {
 		if (c == IQC_BY) return p > 0 && r != IQ_FREE && r != IQ_TOGETHER;
 		if (c == IQC_PACE) return r != IQ_CANON && r != IQ_FOLLOW && r != IQ_TOGETHER;
 		if (c == IQC_SPEED) return r != IQ_CANON;
-		return true;
+		return c != IQC_NOW;
 	}
-	std::string cellText(int p, int c) {
-		const IqPlayer& k = module->pl[p];
+	std::string cellText(int p, int c) { return cellText(p, c, cellGet(p, c)); }
+	std::string cellText(int p, int c, int v) {
+		int rel = module->pl[p].rel;
 		switch (c) {
-			case IQC_REL: return p == 0 ? "LEAD" : IQ_REL_NAME[k.rel];
-			case IQC_TO: return string::f("%d", k.to + 1);
-			case IQC_BY: return string::f("%d", k.by);
-			case IQC_PACE: return IQ_PACE_NAME[k.pace];
-			case IQC_SPEED: return IQ_SPEED_NAME[k.speed];
-			case IQC_OCT: return k.oct ? string::f("%+d", k.oct) : "0";
+			case IQC_REL: return p == 0 ? "THE LEAD" : IQ_REL_NAME[rel];
+			case IQC_TO: return string::f("CHANNEL %d", v + 1);
+			case IQC_BY:
+				if (rel == IQ_CANON) return string::f("%d BEAT%s", v, v == 1 ? "" : "S");
+				if (rel == IQ_FOLLOW) return string::f("%d PASS%s", v, v == 1 ? "" : "ES");
+				return string::f("%d SEQUENCE%s", v, v == 1 ? "" : "S");
+			case IQC_PACE: return IQ_PACE_NAME[v];
+			case IQC_SPEED: return IQ_SPEED_NAME[v];
+			case IQC_OCT: return v ? string::f("%+d", v) : "0";
+			case IQC_GATE: return iqGateText(sfs::PULSE_MENU_ORDER[clamp(v, 0, sfs::NUM_PULSE_WIDTHS - 1)]);
 		}
 		return "";
 	}
+	// what channel p does, as a sentence
 	std::string say(int p) {
-		const IqPlayer& k = module->pl[p];
+		const IqChannel& k = module->pl[p];
+		std::string me = string::f("Channel %d ", p + 1);
 		int t = k.to + 1;
 		const char* pl = k.by == 1 ? "" : "s";
-		if (module->spread == 0 && k.rel != IQ_CANON) return "SPREAD is 0: always on player 1's sequence";
+		if (p == 0) return "Channel 1 is the lead: the other channels are kept within SPREAD of it, and its switches are below";
+		if (module->spread == 0 && k.rel != IQ_CANON) return "SPREAD is 0, so every channel is on the lead's sequence";
 		switch (k.rel) {
-			case IQ_BEHIND: return k.by ? string::f("stays at least %d sequence%s behind player %d", k.by, pl, t)
-			                            : string::f("never goes past player %d", t);
-			case IQ_AHEAD: return k.by ? string::f("keeps %d sequence%s ahead of player %d", k.by, pl, t)
-			                           : string::f("never lags behind player %d", t);
-			case IQ_FOLLOW: return k.by ? string::f("moves on %d pass%s after player %d does", k.by, k.by == 1 ? "" : "es", t)
-			                            : string::f("moves on as soon as player %d has", t);
-			case IQ_TOGETHER: return string::f("is always on player %d's sequence", t);
-			case IQ_APART: return k.by ? string::f("keeps at least %d sequence%s away from player %d", k.by, pl, t) : "moves on in its own time";
-			case IQ_CANON: return k.by ? string::f("plays what player %d played %d beat%s ago", t, k.by, pl)
-			                           : string::f("plays exactly what player %d plays", t);
+			case IQ_BEHIND: return me + (k.by ? string::f("stays at least %d sequence%s behind channel %d", k.by, pl, t)
+			                                  : string::f("never goes past channel %d", t));
+			case IQ_AHEAD: return me + (k.by ? string::f("keeps %d sequence%s ahead of channel %d", k.by, pl, t)
+			                                 : string::f("never falls behind channel %d", t));
+			case IQ_FOLLOW: return me + (k.by ? string::f("moves on %d pass%s after channel %d does", k.by, k.by == 1 ? "" : "es", t)
+			                                  : string::f("moves on as soon as channel %d has", t));
+			case IQ_TOGETHER: return me + string::f("is always on channel %d's sequence", t);
+			case IQ_APART: return me + (k.by ? string::f("keeps at least %d sequence%s away from channel %d", k.by, pl, t) : "moves on in its own time");
+			case IQ_CANON: return me + (k.by ? string::f("plays what channel %d played %d beat%s ago", t, k.by, pl)
+			                                 : string::f("plays exactly what channel %d plays", t));
 		}
-		return "moves on in its own time";
+		return me + "moves on when it has played a sequence enough times";
+	}
+	std::string help(Vec p) {
+		if (p.y >= IQ_LY && p.y < IQ_LY + IQ_LH)
+			for (int i = 0; i < 4; i++)
+				if (p.x >= IQ_PRIV_X + i * IQ_PRIV_P && p.x < IQ_PRIV_X + i * IQ_PRIV_P + IQ_PRIV_W) return IQ_PRIV_HELP[i];
+		int k = channelAt(p), c = colAt(p);
+		if (k >= 0 && c == IQC_NUM)
+			return module->pl[k].on ? string::f("Click to take channel %d out. Right-click to mute it instead, which lets it keep its place in the set", k + 1)
+			                        : string::f("Click to bring channel %d in at the next bar, on the sequence of the channel furthest back", k + 1);
+		if (k >= 0 && c == IQC_NOW) return "The sequence it is on, and how many of its repeats it has played";
+		if (k >= 0 && c >= 0 && cellUsed(k, c)) {
+			const IqChannel& q = module->pl[k];
+			if (c == IQC_PACE) return string::f("Channel %d plays each sequence %s as many times as the sequence's count", k + 1, q.pace == 4 ? "exactly" : IQ_PACE_NAME[q.pace]);
+			if (c == IQC_SPEED) return string::f("Channel %d plays its notes at %s the speed of the clock", k + 1, q.speed == 2 ? "exactly" : IQ_SPEED_NAME[q.speed]);
+			if (c == IQC_GATE) return q.gate == sfs::PW_100 ? string::f("Channel %d's gate stays high for the whole of each note", k + 1)
+				: sfs::pulseIsDuty(q.gate) ? string::f("Channel %d's gate is high for %s of each note", k + 1, iqGateText(q.gate).c_str())
+				: string::f("Channel %d sends a %s trigger for each note", k + 1, iqGateText(q.gate).c_str());
+			if (c == IQC_OCT) return q.oct ? string::f("Channel %d plays %d octave%s %s", k + 1, std::abs(q.oct), std::abs(q.oct) == 1 ? "" : "s", q.oct > 0 ? "up" : "down")
+			                               : string::f("Channel %d plays at the pitch written", k + 1);
+		}
+		if (k >= 0 && c >= 0) return say(k);
+		return "Point at a cell to see what it does. Click its arrows or drag it up and down to change it, or click it for a list";
+	}
+	std::string now(int p) const {
+		const Incquencer* m = module;
+		const Incquencer::Run& r = m->run[p];
+		if (!m->pl[p].on) return "";
+		if (r.out) return "STOPPED";
+		if (!r.on) return "NOT IN YET";
+		std::string q = string::f("SEQ %d", m->seqOf(p) + 1);
+		if (m->pl[p].mute) return q + ", MUTED";
+		if (r.held) return q + ", WAITING";
+		if (p == 0 && m->leadOnNext) return q + ", TILL NEXT";
+		std::string c = passText(p);
+		return c.empty() ? q : q + ", " + c;
+	}
+	// which repeat it is on and how many it will play, when it is counting
+	std::string passText(int p) const {
+		const Incquencer::Run& r = module->run[p];
+		int k = module->rel(p), n = module->need(p);
+		if (k == IQ_CANON || k == IQ_FOLLOW || k == IQ_TOGETHER || (p == 0 && module->leadOnNext)) return "";
+		return string::f("%d/%d", std::min(r.passes + 1, n), n);
 	}
 	bool* priv(int i) {
 		return i == 0 ? &module->leadNoPass : i == 1 ? &module->leadFreeSpread : i == 2 ? &module->leadNoRest : &module->leadOnNext;
 	}
-	int playerAt(Vec p) {
+	int channelAt(Vec p) {
 		if (p.y < IQ_PY || p.y >= IQ_PY + IQ_P * IQ_PP) return -1;
 		return clamp((int)((p.y - IQ_PY) / IQ_PP), 0, IQ_P - 1);
 	}
@@ -1533,7 +1727,7 @@ struct IncquencerDisplay : OpaqueWidget {
 		e.consume(this);
 	}
 
-	bool edits() const { return drag == D_COUNT || drag == D_LEN || drag == D_NOTE || drag == D_MOVE || drag == D_SIZE || drag == D_VEL || drag == D_CELL; }
+	bool edits() const { return drag == D_COUNT || drag == D_LEN || drag == D_REPS || drag == D_NOTE || drag == D_MOVE || drag == D_SIZE || drag == D_VEL || drag == D_CELL; }
 	~IncquencerDisplay() override { if (undoJ) json_decref(undoJ); }
 
 	void press(Vec p, int button) {
@@ -1542,10 +1736,17 @@ struct IncquencerDisplay : OpaqueWidget {
 		bool right = button == GLFW_MOUSE_BUTTON_RIGHT;
 		if (!right && button != GLFW_MOUSE_BUTTON_LEFT) return;
 		// the header
-		for (int t = 0; t < IQT_N; t++) if (!right && in(p, tabX(t), IQ_HY, TAB_W, IQ_HH)) { m->tab = t; return; }
-		if (!right && in(p, CNT_X, IQ_HY, CNT_W, IQ_HH)) { drag = D_COUNT; dragVal = (float)m->nSeq; return; }
-		if (!right && m->tab == IQT_SEQ && in(p, LEN_X, IQ_HY, LEN_W, IQ_HH)) { drag = D_LEN; dragVal = (float)S().len / unit(); return; }
-		// the map, or the strip
+		for (int t = 0; t < IQT_N; t++) if (!right && in(p, tabX(t), IQ_HY, tabW(t), IQ_HH)) { m->tab = t; return; }
+		if (!right && slidePress(cntSlider(), p, D_COUNT)) return;
+		if (!right && m->tab == IQT_SEQ && slidePress(lenSlider(), p, D_LEN)) return;
+		if (!right && m->tab == IQT_SEQ && slidePress(repsSlider(), p, D_REPS)) return;
+		// the arrangement's channel numbers
+		if (m->tab == IQT_MAP && p.x < IQ_X0 && p.y >= IQ_MY && p.y < IQ_MY + IQ_P * IQ_MP) {
+			int k = (int)((p.y - IQ_MY) / IQ_MP);
+			if (right) channelMenu(k); else m->pl[k].on = !m->pl[k].on;
+			return;
+		}
+		// the arrangement's columns, or the strip
 		int c = mapCol(p);
 		if (c >= 0) {
 			select(c);
@@ -1553,7 +1754,7 @@ struct IncquencerDisplay : OpaqueWidget {
 			return;
 		}
 		if (m->tab == IQT_MAP) return;
-		if (m->tab == IQT_PLAYERS) { pressPlayers(p, right); return; }
+		if (m->tab == IQT_CH) { pressChannels(p, right); return; }
 		// the roll
 		if (right) { seqMenu(m->sel); return; }
 		if (in(p, 0.f, IQ_RY, IQ_X0, IQ_RH)) { drag = D_SCROLL; dragVal = (float)m->rowBase; return; }
@@ -1561,11 +1762,10 @@ struct IncquencerDisplay : OpaqueWidget {
 		if (!in(p, IQ_X0, IQ_RY, IQ_XW, IQ_RH)) return;
 		int st = clamp(stepAt(p.x), 0, S().len - 1), row = rowAt(p.y);
 		before = S(); moved = false;
-		int n = S().noteAt(st);
-		if (n >= 0 && iqDegree(S().st[n].pitch, m->sc) == row) {
+		int n, hit = noteHit(p, n);
+		if (hit) {
 			noteS = n; noteRow = row; grabS = st; grabRow = row;
-			float endX = IQ_X0 + (n + S().st[n].len) * stepW();
-			drag = endX - p.x < std::min(1.6f, 0.4f * stepW()) ? D_SIZE : D_MOVE;
+			drag = hit == 2 ? D_SIZE : D_MOVE;
 			return;
 		}
 		noteS = st; noteRow = row;
@@ -1573,16 +1773,43 @@ struct IncquencerDisplay : OpaqueWidget {
 		drag = D_NOTE;
 	}
 
-	void pressPlayers(Vec p, bool right) {
-		int k = playerAt(p);
-		if (k < 0) return;
-		int c = colAt(p);
-		if (c == IQC_NUM && !right) { module->pl[k].mute = !module->pl[k].mute; return; }
-		if (c == IQC_REL && k > 0) { relMenu(k); return; }
-		if (c > IQC_REL && !right && cellUsed(k, c)) { drag = D_CELL; dragP = k; dragCol = c; dragVal = (float)cellGet(k, c); return; }
-		if (k == 0 && !right)
+	// The note under p in the roll: 0 none, 1 its body (moves it), 2 its right
+	// end (lengthens or shortens it).
+	float gripW() { return std::min(1.6f, 0.4f * stepW()); }
+	int noteHit(Vec p, int& n) {
+		n = -1;
+		if (!in(p, IQ_X0, IQ_RY, IQ_XW, IQ_RH)) return 0;
+		int st = clamp(stepAt(p.x), 0, S().len - 1);
+		n = S().noteAt(st);
+		if (n < 0 || iqDegree(S().st[n].pitch, module->sc) != rowAt(p.y)) { n = -1; return 0; }
+		float endX = IQ_X0 + std::min(n + (int)S().st[n].len, S().len) * stepW();
+		return endX - p.x < gripW() ? 2 : 1;
+	}
+	std::string lenText(int L) {
+		int b = module->barSteps(), t = IQ_METER[module->meter].beat;
+		if (L % b == 0) return string::f("%d bar%s", L / b, L == b ? "" : "s");
+		if (t > 1 && L % t == 0) return string::f("%d beat%s", L / t, L == t ? "" : "s");
+		return string::f("%d step%s", L, L == 1 ? "" : "s");
+	}
+
+	void pressChannels(Vec p, bool right) {
+		if (!right && p.y >= IQ_LY && p.y < IQ_LY + IQ_LH)
 			for (int i = 0; i < 4; i++)
 				if (p.x >= IQ_PRIV_X + i * IQ_PRIV_P && p.x < IQ_PRIV_X + i * IQ_PRIV_P + IQ_PRIV_W) { *priv(i) = !*priv(i); return; }
+		int k = channelAt(p);
+		if (k < 0) return;
+		if (right) { channelMenu(k); return; }
+		int c = colAt(p);
+		if (c == IQC_NUM) { module->pl[k].on = !module->pl[k].on; return; }
+		if (c <= IQC_NUM || !cellUsed(k, c)) return;
+		if (c == IQC_REL) { cellMenu(k, c); return; }
+		drag = D_CELL; dragP = k; dragCol = c; dragVal = (float)cellGet(k, c); moved = false; grab = 0.f;
+		int a = cellArrow(p, c);
+		if (a) { cellSet(k, c, cellGet(k, c) + a); grab = NAN; }
+	}
+	static int cellArrow(Vec p, int c) {
+		if (c < 0 || c >= IQC_N) return 0;
+		return p.x < IQ_COLS[c].x + IQ_CARROW ? -1 : p.x >= IQ_COLS[c].x + IQ_COLS[c].w - IQ_CARROW ? 1 : 0;
 	}
 
 	void setVel(Vec p) {
@@ -1604,14 +1831,13 @@ struct IncquencerDisplay : OpaqueWidget {
 		Incquencer* m = module;
 		switch (drag) {
 			case D_COUNT:
-				dragVal = clamp(dragVal - d.y * 0.6f, 1.f, (float)IQ_MAXSEQ);
-				m->nSeq = (int)std::round(dragVal);
-				m->sel = clamp(m->sel, 0, m->nSeq - 1);
-				break;
-			case D_LEN: {
-				int u = unit(), top = IQ_MAXBARS * m->barSteps() / u;
-				dragVal = clamp(dragVal - d.y * 0.35f, 1.f, (float)top);
-				S().setLen((int)std::round(dragVal) * u);
+			case D_LEN:
+			case D_REPS: {
+				if (std::isnan(grab)) break;
+				Slider l = sliderOf(drag);
+				int v = slideV(l, p.x + grab);
+				// a press on the handle alone changes nothing
+				if (std::fabs(slideX(l) - (p.x + grab)) > 1e-3f) slideSet(drag, v);
 				break;
 			}
 			case D_SCROLL:
@@ -1647,7 +1873,9 @@ struct IncquencerDisplay : OpaqueWidget {
 				break;
 			}
 			case D_CELL:
+				if (std::isnan(grab)) break;
 				dragVal -= d.y * 0.45f;
+				if ((int)std::round(dragVal) != cellGet(dragP, dragCol)) moved = true;
 				cellSet(dragP, dragCol, (int)std::round(dragVal));
 				dragVal = clamp(dragVal, (float)cellGet(dragP, dragCol) - 0.6f, (float)cellGet(dragP, dragCol) + 0.6f);
 				break;
@@ -1656,8 +1884,11 @@ struct IncquencerDisplay : OpaqueWidget {
 	}
 	void onDragEnd(const DragEndEvent& e) override {
 		if (module) {
+			// a click on a value, with no drag, opens the list of them
+			bool list = drag == D_CELL && !moved && !std::isnan(grab);
 			release();
-			if (undoJ) { iqAfter(module, "edit sequences", undoJ); undoJ = nullptr; }
+			if (list) { if (undoJ) { json_decref(undoJ); undoJ = nullptr; } cellMenu(dragP, dragCol); }
+			if (undoJ) { iqAfter(module, "edit", undoJ); undoJ = nullptr; }
 		}
 		OpaqueWidget::onDragEnd(e);
 	}
@@ -1737,10 +1968,8 @@ struct IncquencerDisplay : OpaqueWidget {
 		if (!font || font->handle < 0) return;
 		drawHeader(args.vg);
 		if (module->tab == IQT_MAP) drawMap(args.vg);
-		else {
-			drawStrip(args.vg);
-			if (module->tab == IQT_PLAYERS) drawPlayers(args.vg); else drawRoll(args.vg);
-		}
+		else if (module->tab == IQT_CH) drawChannels(args.vg);
+		else { drawStrip(args.vg); drawRoll(args.vg); }
 		if (!module->say.empty() && system::getTime() < module->sayUntil) {
 			rect(args.vg, IQ_X0, 6.3f, IQ_XW, 4.2f, sfs::SCREEN_HOT);
 			text(args.vg, IQ_X0 + 0.5f * IQ_XW, 8.4f, module->say, nvgRGB(0xFF, 0xFF, 0xFF));
@@ -1750,73 +1979,128 @@ struct IncquencerDisplay : OpaqueWidget {
 	void drawHeader(NVGcontext* vg) {
 		Incquencer* m = module;
 		float cy = IQ_HY + 0.5f * IQ_HH;
-		static const char* const TN[IQT_N] = {"SEQUENCE", "PLAYERS", "MAP"};
+		static const char* const TN[IQT_N] = {"SEQUENCE", "CHANNELS", "ARRANGEMENT"};
 		for (int t = 0; t < IQT_N; t++) {
 			bool on = m->tab == t;
-			rect(vg, tabX(t), IQ_HY, TAB_W, IQ_HH, on ? sfs::SCREEN_DEEP : sfs::SCREEN_PURP);
-			text(vg, tabX(t) + 0.5f * TAB_W, cy, TN[t], on ? nvgRGB(0xFF, 0xFF, 0xFF) : sfs::SCREEN_DIM);
+			rect(vg, tabX(t), IQ_HY, tabW(t), IQ_HH, on ? sfs::SCREEN_DEEP : sfs::SCREEN_PURP);
+			text(vg, tabX(t) + 0.5f * tabW(t), cy, TN[t], on ? nvgRGB(0xFF, 0xFF, 0xFF) : sfs::SCREEN_DIM);
 		}
 		if (m->tab == IQT_SEQ) {
-			text(vg, 54.6f, cy, string::f("SEQ %d", m->sel + 1), sfs::SCREEN_TEXT, NVG_ALIGN_LEFT);
-			rect(vg, LEN_X, IQ_HY, LEN_W, IQ_HH, sfs::SCREEN_PURP);
+			text(vg, 46.8f, cy, string::f("SEQ %d", m->sel + 1), sfs::SCREEN_TEXT, NVG_ALIGN_LEFT);
 			int b = m->barSteps(), L = S().len;
 			std::string t = L % b == 0 ? string::f("%d BAR%s", L / b, L == b ? "" : "S")
 			                           : string::f("%d STEP%s", L, L == 1 ? "" : "S");
-			text(vg, LEN_X + 0.5f * LEN_W, cy, t, sfs::SCREEN_TEXT);
+			Slider l = lenSlider();
+			text(vg, l.x - ARROW - 2.f, cy, t, sfs::SCREEN_TEXT, NVG_ALIGN_RIGHT);
+			drawSlider(vg, l, D_LEN);
+			// how many times it is played; the roll's rows already name the key
+			Slider r = repsSlider();
+			int n = (int)r.v;
+			text(vg, r.x - ARROW - 2.f, cy, string::f("PLAY %d TIME%s", n, n == 1 ? "" : "S"), sfs::SCREEN_TEXT, NVG_ALIGN_RIGHT);
+			drawSlider(vg, r, D_REPS);
 		}
-		std::string key = std::string(IQ_NOTE_NAME[m->root]) + " " + m->sc.longName() + "   " + IQ_METER[m->meter].name;
-		std::string st = m->finished ? "FINISHED" : m->gathering ? (m->gathered ? "GATHERED" : "GATHERING") : "";
-		text(vg, CNT_X - 3.f, cy, key, sfs::SCREEN_DIM, NVG_ALIGN_RIGHT);
-		if (!st.empty()) text(vg, 87.5f, cy, st, sfs::SCREEN_HOT, NVG_ALIGN_LEFT);
-		rect(vg, CNT_X, IQ_HY, CNT_W, IQ_HH, sfs::SCREEN_PURP);
-		text(vg, CNT_X + 0.5f * CNT_W, cy, string::f("%d SEQUENCE%s", m->nSeq, m->nSeq == 1 ? "" : "S"), sfs::SCREEN_TEXT);
+		else {
+			std::string key = std::string(IQ_NOTE_NAME[m->root]) + " " + m->sc.longName() + "  " + IQ_METER[m->meter].name;
+			std::string st = m->finished ? "FINISHED" : m->gathering ? (m->gathered ? "GATHERED" : "GATHERING") : "";
+			text(vg, 116.5f, cy, key, sfs::SCREEN_DIM, NVG_ALIGN_RIGHT);
+			if (!st.empty()) text(vg, 85.8f, cy, st, sfs::SCREEN_HOT, NVG_ALIGN_LEFT);
+		}
+		Slider l = cntSlider();
+		text(vg, l.x - ARROW - 2.f, cy, string::f("%d SEQUENCE%s", m->nSeq, m->nSeq == 1 ? "" : "S"), sfs::SCREEN_TEXT, NVG_ALIGN_RIGHT);
+		drawSlider(vg, l, D_COUNT);
+	}
+	void drawSlider(NVGcontext* vg, const Slider& l, int d) {
+		float k = s(), cy = IQ_HY + 0.5f * IQ_HH, hx = slideX(l);
+		int at = drag == d ? (std::isnan(grab) ? 0 : 2) : drag == D_NONE ? slideHit(l, mouse) : 0;
+		rect(vg, l.x, cy - 0.35f, l.w, 0.7f, sfs::SCREEN_PMID, 0.35f);
+		rect(vg, l.x, cy - 0.35f, hx - l.x, 0.7f, sfs::SCREEN_BLUE, 0.35f);
+		nvgBeginPath(vg);
+		nvgCircle(vg, hx * k, cy * k, (at == 2 ? 1.5f : 1.2f) * k);
+		nvgFillColor(vg, at == 2 ? nvgRGB(0xFF, 0xFF, 0xFF) : sfs::SCREEN_TEXT);
+		nvgFill(vg);
+		for (int i = -1; i <= 1; i += 2) {
+			float x = i < 0 ? l.x - ARROW : l.x + l.w + ARROW;
+			bool end = i < 0 ? l.v <= l.lo : l.v >= l.hi;
+			nvgBeginPath(vg);
+			nvgMoveTo(vg, (x - 0.5f * i) * k, (cy - 0.95f) * k);
+			nvgLineTo(vg, (x + 0.75f * i) * k, cy * k);
+			nvgLineTo(vg, (x - 0.5f * i) * k, (cy + 0.95f) * k);
+			nvgClosePath(vg);
+			nvgFillColor(vg, end ? sfs::SCREEN_PMID : at == i ? nvgRGB(0xFF, 0xFF, 0xFF) : sfs::SCREEN_TEXT);
+			nvgFill(vg);
+		}
 	}
 
-	// how far player p is through its stay on the sequence it is on
+	// how far channel p is through its stay on the sequence it is on
 	float through(int p, int at) const {
 		const Incquencer::Run& r = module->run[p];
 		float pass = (float)r.step / (float)std::max(1, module->seq[at].len);
 		return module->rel(p) == IQ_CANON ? pass : clamp(((float)r.passes + pass) / module->need(p), 0.f, 1.f);
 	}
 
-	// The map in small: a cell for each sequence, and in it a line for each
-	// player on that sequence, the lead's at the top.
+	// A sequence's notes in small, so one can be told from another.
+	void thumb(NVGcontext* vg, int i, float x, float y, float w, float hh, NVGcolor c) {
+		const IqSeq& q = module->seq[i];
+		float k = s(), lo = 1e9f, hi = -1e9f;
+		for (int n = 0; n < q.len; n++) if (q.st[n].len) { lo = std::min(lo, q.st[n].pitch); hi = std::max(hi, q.st[n].pitch); }
+		if (lo > hi) return;
+		float mid = 0.5f * (lo + hi), span = std::max(12.f, hi - lo), sw = w / q.len, nh = std::min(0.75f, hh * 0.18f);
+		nvgBeginPath(vg);
+		for (int n = 0; n < q.len; n++) {
+			if (!q.st[n].len) continue;
+			float nw = std::min((int)q.st[n].len, q.len - n) * sw;
+			float ny = y + (0.5f - (q.st[n].pitch - mid) / span) * (hh - nh);
+			nvgRect(vg, (x + n * sw) * k, ny * k, std::max(0.12f, nw - std::min(0.12f, 0.3f * nw)) * k, nh * k);
+		}
+		nvgFillColor(vg, c);
+		nvgFill(vg);
+	}
+
+	// Over the roll: a cell for each sequence with its notes in small, and under
+	// them a line for each channel on that sequence, the lead's at the top.
 	void drawStrip(NVGcontext* vg) {
 		Incquencer* m = module;
 		int N = m->count(), P = std::max(1, m->nPlay);
 		float cw = IQ_XW / N, gap = std::min(0.4f, 0.12f * cw), w = cw - gap;
-		for (int q = 0; q < N; q++)
-			rect(vg, IQ_X0 + q * cw, IQ_TY, w, IQ_TH, sfs::SCREEN_PURP, 0.2f);
-		float pitch = IQ_TH / std::max(P, 4), top = IQ_TY + 0.5f * (IQ_TH - P * pitch);
+		float in = std::min(0.4f, 0.1f * w);
+		for (int q = 0; q < N; q++) {
+			bool on = q == m->sel;
+			rect(vg, IQ_X0 + q * cw, IQ_TY, w, IQ_TH, on ? sfs::SCREEN_PMID : sfs::SCREEN_PURP, 0.2f);
+			thumb(vg, q, IQ_X0 + q * cw + in, IQ_TY + 0.5f, w - 2.f * in, IQ_TN - 0.8f, on ? nvgRGB(0xFF, 0xFF, 0xFF) : sfs::SCREEN_TEXT);
+		}
+		float y0 = IQ_TY + IQ_TN, hh = IQ_TH - IQ_TN - 0.25f, pitch = hh / std::max(P, 4);
 		for (int p = 0; p < m->nPlay; p++) {
 			const Incquencer::Run& r = m->run[p];
 			if (!r.on || r.out) continue;
 			int at = m->seqOf(p);
-			float x = IQ_X0 + at * cw, y = top + p * pitch + 0.06f, lh = pitch - 0.12f;
+			float x = IQ_X0 + at * cw, y = y0 + p * pitch, lh = pitch - 0.1f;
 			rect(vg, x, y, w, lh, nvgTransRGBAf(colour(p), 0.4f), 0.f);
 			if (!r.rest && !m->pl[p].mute) rect(vg, x, y, std::max(0.4f, w * through(p, at)), lh, colour(p), 0.f);
 		}
-		if (m->tab == IQT_SEQ) frame(vg, IQ_X0 + m->sel * cw - 0.1f, IQ_TY - 0.2f, w + 0.2f, IQ_TH + 0.4f, sfs::SCREEN_TEXT, 0.22f, 0.3f);
+		frame(vg, IQ_X0 + m->sel * cw - 0.1f, IQ_TY - 0.2f, w + 0.2f, IQ_TH + 0.4f, sfs::SCREEN_TEXT, 0.22f, 0.3f);
 	}
 
-	// Players down the side, the set across the top: where each player is, how
-	// far through its stay, and who is waiting for whom.
+	// The arrangement: channels down the side, the set across the top. Where each
+	// channel is, how far through its stay, and which are kept waiting.
 	void drawMap(NVGcontext* vg) {
 		Incquencer* m = module;
 		int N = m->count();
 		float cw = IQ_XW / N, gap = std::min(0.4f, 0.12f * cw), w = cw - gap;
+		float in = std::min(0.4f, 0.1f * w);
 		int every = cw >= 3.4f ? 1 : cw >= 2.f ? 2 : 4;
-		for (int q = 0; q < N; q++)
-			if (q % every == 0)
-				text(vg, IQ_X0 + q * cw + 0.5f * w, IQ_MNUM, string::f("%d", q + 1), sfs::SCREEN_DIM);
+		int over = drag == D_NONE ? mapCol(mouse) : -1;
+		for (int q = 0; q < N; q++) {
+			float x = IQ_X0 + q * cw;
+			if (q % every == 0) text(vg, x + 0.5f * w, IQ_MNUM, string::f("%d", q + 1), q == over ? nvgRGB(0xFF, 0xFF, 0xFF) : sfs::SCREEN_DIM);
+			rect(vg, x, IQ_MT, w, IQ_MTH, q == over ? sfs::SCREEN_PMID : sfs::SCREEN_PURP, 0.2f);
+			thumb(vg, q, x + in, IQ_MT + 0.4f, w - 2.f * in, IQ_MTH - 0.8f, q == over ? nvgRGB(0xFF, 0xFF, 0xFF) : sfs::SCREEN_TEXT);
+		}
 		for (int p = 0; p < IQ_P; p++) {
 			const Incquencer::Run& r = m->run[p];
 			float y = IQ_MY + p * IQ_MP, cy = y + 0.5f * IQ_MH;
-			bool in = p < m->nPlay;
 			NVGcolor c = colour(p);
-			text(vg, 4.6f, cy, string::f("%d", p + 1), !in ? sfs::SCREEN_PMID : m->pl[p].mute ? sfs::SCREEN_DIM : c,
-			     NVG_ALIGN_CENTER, sfs::TYPE_SCREEN);
-			if (!in) continue;
+			drawNumber(vg, p, 1.5f, y, 5.9f, IQ_MH, string::f("%d", p + 1));
+			if (!m->pl[p].on) continue;
 			int at = r.on && !r.out ? m->seqOf(p) : -1;
 			for (int q = 0; q < N; q++)
 				if (q != at) rect(vg, IQ_X0 + q * cw, y, w, IQ_MH, q < at ? nvgTransRGBAf(sfs::SCREEN_DEEP, 0.45f) : sfs::SCREEN_PURP, 0.2f);
@@ -1825,9 +2109,17 @@ struct IncquencerDisplay : OpaqueWidget {
 			rect(vg, x, y, w, IQ_MH, nvgTransRGBAf(c, 0.35f), 0.2f);
 			frame(vg, x + 0.12f, y + 0.12f, w - 0.24f, IQ_MH - 0.24f, c, 0.24f, 0.2f);
 			if (!r.rest && !m->pl[p].mute) rect(vg, x, y, std::max(0.5f, w * through(p, at)), IQ_MH, c, 0.2f);
+			if (w >= 6.f) text(vg, x + 0.5f * w, cy, passText(p), nvgRGB(0xFF, 0xFF, 0xFF));
 			// held: a bar across the way forward
 			if (r.held) rect(vg, x + w - 0.45f, y - 0.1f, 0.6f, IQ_MH + 0.2f, sfs::SCREEN_TEXT, 0.f);
 		}
+	}
+	// a channel's number, which switches it on and off
+	void drawNumber(NVGcontext* vg, int p, float x, float y, float w, float hh, const std::string& t) {
+		bool on = module->pl[p].on, mute = module->pl[p].mute;
+		rect(vg, x, y, w, hh, !on ? sfs::SCREEN_PURP : mute ? sfs::SCREEN_PMID : colour(p));
+		if (drag == D_NONE && in(mouse, x, y, w, hh)) frame(vg, x, y, w, hh, nvgRGB(0xFF, 0xFF, 0xFF), 0.22f);
+		text(vg, x + 0.5f * w, y + 0.5f * hh, t, on && !mute ? nvgRGB(0xFF, 0xFF, 0xFF) : sfs::SCREEN_DIM, NVG_ALIGN_CENTER, sfs::TYPE_SCREEN);
 	}
 
 	void drawRoll(NVGcontext* vg) {
@@ -1868,6 +2160,12 @@ struct IncquencerDisplay : OpaqueWidget {
 			if (!r.rest && !m->pl[p].mute) { int k = q.noteAt(st); if (k >= 0) lit[k] = true; }
 		}
 		int above = 0, below = 0;
+		// what the mouse is over, or the note it is holding
+		int hn = -1, hz = 0;
+		if (drag == D_SIZE || drag == D_MOVE) { hn = noteS; hz = drag == D_SIZE ? 2 : 1; if (drag == D_MOVE && moved) hn = -1; }
+		else if (drag == D_NOTE) { hn = noteS; hz = 2; }
+		else if (drag == D_NONE) hz = noteHit(mouse, hn);
+		if (hn >= 0 && (hn >= q.len || !q.st[hn].len)) hn = -1;
 		for (int i = 0; i < q.len; i++) {
 			const IqStep& t = q.st[i];
 			if (!t.len) continue;
@@ -1880,14 +2178,43 @@ struct IncquencerDisplay : OpaqueWidget {
 			else {
 				rect(vg, x + 0.5f * g, rowY(d), w - g, rh - 0.14f, sfs::SCREEN_BG, 0.2f);
 				rect(vg, x + 0.5f * g, rowY(d), w - g, rh - 0.14f, c, 0.2f);
+				if (i == hn && hz == 1) frame(vg, x + 0.5f * g, rowY(d), w - g, rh - 0.14f, nvgRGB(0xFF, 0xFF, 0xFF), 0.22f, 0.2f);
+				grip(vg, x + w - 0.5f * g, rowY(d), rh - 0.14f, i == hn ? hz : 0, lit[i]);
 			}
 			float vh = IQ_VH * t.vel / 100.f;
-			rect(vg, x + 0.5f * g, IQ_VY + IQ_VH - vh, std::min(w - g, std::max(0.7f, sw - g)), vh, lit[i] ? nvgRGB(0xFF, 0xFF, 0xFF) : sfs::SCREEN_BLUE, 0.f);
+			NVGcolor vc = lit[i] ? nvgRGB(0xFF, 0xFF, 0xFF) : sfs::SCREEN_BLUE;
+			rect(vg, x + 0.5f * g, IQ_VY + IQ_VH - vh, std::max(0.7f, w - g), vh, vc, 0.f);
+		}
+		// the length of the note being lengthened, beside its end
+		if (hn >= 0 && hz == 2 && drag != D_NONE) {
+			int d = iqDegree(q.st[hn].pitch, m->sc);
+			if (d >= base && d < base + n) {
+				float ex = IQ_X0 + std::min(hn + (int)q.st[hn].len, q.len) * sw, cy = rowY(d) + 0.5f * rh;
+				std::string t = lenText(q.st[hn].len);
+				float tw = 0.95f * t.size() + 1.2f;
+				bool left = ex + 0.8f + tw > IQ_X0 + IQ_XW;
+				float bx = left ? ex - 0.8f - tw : ex + 0.8f;
+				rect(vg, bx, cy - 1.5f, tw, 3.f, sfs::SCREEN_BG, 0.3f);
+				text(vg, bx + 0.5f * tw, cy, t, nvgRGB(0xFF, 0xFF, 0xFF));
+			}
 		}
 		text(vg, IQ_X0 - 0.9f, IQ_VY + 0.5f * IQ_VH, "VEL", sfs::SCREEN_DIM, NVG_ALIGN_RIGHT);
 		if (above) arrow(vg, 1.8f, IQ_RY + 1.2f, -1.f);
 		if (below) arrow(vg, 1.8f, IQ_RY + IQ_RH - 1.2f, 1.f);
 		if (q.empty()) text(vg, IQ_X0 + 0.5f * IQ_XW, IQ_RY + 0.5f * IQ_RH, "Click to add notes, drag right to lengthen them", sfs::SCREEN_TEXT, NVG_ALIGN_CENTER, sfs::TYPE_SCREEN);
+	}
+	// The right end of a note is a grip: two short lines, lit while the mouse is
+	// on it. Over the rest of the note, an outline.
+	void grip(NVGcontext* vg, float ex, float y, float h, int state, bool lit) {
+		float gw = gripW();
+		if (state == 2) rect(vg, ex - gw, y, gw, h, nvgRGBA(0xFF, 0xFF, 0xFF, lit ? 0x60 : 0xC0), 0.2f);
+		NVGcolor c = state == 2 ? sfs::SCREEN_DEEP : lit ? nvgRGBA(0x1a, 0x1a, 0x32, 0x90) : nvgRGBA(0xFF, 0xFF, 0xFF, 0xA0);
+		float lh = std::max(0.6f, 0.55f * h), ly = y + 0.5f * (h - lh);
+		if (gw >= 1.f) {
+			rect(vg, ex - 0.5f * gw - 0.35f, ly, 0.22f, lh, c, 0.f);
+			rect(vg, ex - 0.5f * gw + 0.13f, ly, 0.22f, lh, c, 0.f);
+		}
+		else rect(vg, ex - 0.5f * gw - 0.11f, ly, 0.22f, lh, c, 0.f);
 	}
 	// notes lie beyond the rows on screen
 	void arrow(NVGcontext* vg, float x, float y, float dir) {
@@ -1901,36 +2228,65 @@ struct IncquencerDisplay : OpaqueWidget {
 		nvgFill(vg);
 	}
 
-	void drawPlayers(NVGcontext* vg) {
+	void tri(NVGcontext* vg, float x, float y, float dx, float dy, NVGcolor c) {
+		float k = s(), h = 0.8f;
+		nvgBeginPath(vg);
+		nvgMoveTo(vg, (x + h * dx) * k, (y + h * dy) * k);
+		nvgLineTo(vg, (x - 0.6f * h * dx + h * dy) * k, (y - 0.6f * h * dy + h * dx) * k);
+		nvgLineTo(vg, (x - 0.6f * h * dx - h * dy) * k, (y - 0.6f * h * dy - h * dx) * k);
+		nvgClosePath(vg);
+		nvgFillColor(vg, c);
+		nvgFill(vg);
+	}
+	void drawChannels(NVGcontext* vg) {
 		Incquencer* m = module;
-		for (int c = IQC_REL; c < IQC_N; c++)
+		const NVGcolor white = nvgRGB(0xFF, 0xFF, 0xFF);
+		for (int c = 0; c < IQC_N; c++)
 			text(vg, IQ_COLS[c].x + 0.5f * IQ_COLS[c].w, IQ_PHEAD, IQ_COLS[c].name, sfs::SCREEN_DIM);
-		text(vg, IQ_SAY_X, IQ_PHEAD, "THE LEAD", sfs::SCREEN_DIM, NVG_ALIGN_LEFT);
+		int hp = drag == D_CELL ? dragP : drag == D_NONE ? channelAt(mouse) : -1;
+		int hc = drag == D_CELL ? dragCol : drag == D_NONE ? colAt(mouse) : -1;
 		for (int p = 0; p < IQ_P; p++) {
 			float y = IQ_PY + p * IQ_PP, cy = y + 0.5f * IQ_PH;
-			bool in = p < m->nPlay;
-			bool mute = m->pl[p].mute;
-			NVGcolor c = colour(p);
-			rect(vg, IQ_COLS[0].x, y, IQ_COLS[0].w, IQ_PH, !in ? sfs::SCREEN_PURP : mute ? sfs::SCREEN_PMID : c);
-			text(vg, IQ_COLS[0].x + 0.5f * IQ_COLS[0].w, cy, string::f("%d", p + 1), in && !mute ? nvgRGB(0xFF, 0xFF, 0xFF) : sfs::SCREEN_DIM, NVG_ALIGN_CENTER, sfs::TYPE_SCREEN);
+			bool in = m->pl[p].on;
 			NVGcolor ink = in ? sfs::SCREEN_TEXT : sfs::SCREEN_DIM;
-			for (int k = IQC_REL; k < IQC_N; k++) {
-				bool used = cellUsed(p, k);
-				rect(vg, IQ_COLS[k].x, y, IQ_COLS[k].w, IQ_PH, sfs::SCREEN_PURP);
-				if (k == IQC_REL) text(vg, IQ_COLS[k].x + 0.5f * IQ_COLS[k].w, cy, cellText(p, k), p == 0 && in ? c : ink, NVG_ALIGN_CENTER, sfs::TYPE_SCREEN);
-				else if (used) text(vg, IQ_COLS[k].x + 0.5f * IQ_COLS[k].w, cy, cellText(p, k), ink, NVG_ALIGN_CENTER, sfs::TYPE_SCREEN);
-				else text(vg, IQ_COLS[k].x + 0.5f * IQ_COLS[k].w, cy, "-", sfs::SCREEN_PMID, NVG_ALIGN_CENTER, sfs::TYPE_SCREEN);
-			}
-			if (p == 0) {
-				for (int i = 0; i < 4; i++) {
-					bool on = *priv(i);
-					float x = IQ_PRIV_X + i * IQ_PRIV_P;
-					rect(vg, x, y, IQ_PRIV_W, IQ_PH, on ? sfs::SCREEN_HOT : sfs::SCREEN_PURP);
-					text(vg, x + 0.5f * IQ_PRIV_W, cy, IQ_PRIV_NAME[i], on ? nvgRGB(0xFF, 0xFF, 0xFF) : sfs::SCREEN_DIM);
+			drawNumber(vg, p, IQ_COLS[0].x, y, IQ_COLS[0].w, IQ_PH, string::f("%d %s", p + 1, !in ? "OFF" : m->pl[p].mute ? "MUTE" : "ON"));
+			if (p == 0) text(vg, IQ_COLS[IQC_REL].x + 0.5f * IQ_COLS[IQC_REL].w, cy, "THE LEAD", in ? colour(0) : ink, NVG_ALIGN_CENTER, sfs::TYPE_SCREEN);
+			for (int c = IQC_REL; c < IQC_NOW; c++) {
+				if (!cellUsed(p, c)) continue;
+				const IqCol& k = IQ_COLS[c];
+				bool hot = p == hp && c == hc;
+				rect(vg, k.x, y, k.w, IQ_PH, hot ? sfs::SCREEN_PMID : sfs::SCREEN_PURP);
+				if (c == IQC_REL) {
+					text(vg, k.x + 0.5f * (k.w - 2.f), cy, cellText(p, c), hot ? white : ink, NVG_ALIGN_CENTER, sfs::TYPE_SCREEN);
+					tri(vg, k.x + k.w - 2.f, cy, 0.f, 1.f, hot ? white : sfs::SCREEN_BLUE);
+					continue;
 				}
+				text(vg, k.x + 0.5f * k.w, cy, cellText(p, c), hot ? white : ink, NVG_ALIGN_CENTER, sfs::TYPE_SCREEN);
+				int lo, hi, v = cellGet(p, c), a = hot && drag == D_NONE ? cellArrow(mouse, c) : 0;
+				cellRange(p, c, lo, hi);
+				tri(vg, k.x + 1.7f, cy, -1.f, 0.f, v <= lo ? sfs::SCREEN_PMID : a < 0 ? white : sfs::SCREEN_BLUE);
+				tri(vg, k.x + k.w - 1.7f, cy, 1.f, 0.f, v >= hi ? sfs::SCREEN_PMID : a > 0 ? white : sfs::SCREEN_BLUE);
 			}
-			else text(vg, IQ_SAY_X, cy, say(p), in ? sfs::SCREEN_TEXT : sfs::SCREEN_PMID, NVG_ALIGN_LEFT, sfs::TYPE_SCREEN);
+			// what it is doing, over how far it is through its stay
+			const Incquencer::Run& r = m->run[p];
+			const IqCol& k = IQ_COLS[IQC_NOW];
+			if (in && r.on && !r.out) {
+				rect(vg, k.x, y, k.w, IQ_PH, nvgTransRGBAf(colour(p), 0.2f));
+				if (!r.rest && !m->pl[p].mute) rect(vg, k.x, y, std::max(0.5f, k.w * through(p, m->seqOf(p))), IQ_PH, nvgTransRGBAf(colour(p), 0.6f));
+			}
+			text(vg, k.x + 0.5f * k.w, cy, now(p), r.rest ? sfs::SCREEN_DIM : white);
 		}
+		text(vg, 1.5f, IQ_LY + 0.5f * IQ_LH, "THE LEAD", colour(0), NVG_ALIGN_LEFT);
+		for (int i = 0; i < 4; i++) {
+			bool on = *priv(i);
+			float x = IQ_PRIV_X + i * IQ_PRIV_P, cy = IQ_LY + 0.5f * IQ_LH;
+			bool hot = drag == D_NONE && in(mouse, x, IQ_LY, IQ_PRIV_W, IQ_LH);
+			rect(vg, x, IQ_LY, IQ_PRIV_W, IQ_LH, hot ? sfs::SCREEN_PMID : sfs::SCREEN_PURP);
+			rect(vg, x + 1.2f, cy - 1.f, 3.8f, 2.f, on ? sfs::SCREEN_HOT : sfs::SCREEN_BG, 1.f);
+			rect(vg, x + (on ? 3.2f : 1.4f), cy - 0.8f, 1.6f, 1.6f, on ? white : sfs::SCREEN_DIM, 0.8f);
+			text(vg, x + 6.2f, cy, IQ_PRIV_NAME[i], on || hot ? white : sfs::SCREEN_TEXT, NVG_ALIGN_LEFT);
+		}
+		text(vg, IQ_COLS[0].x, IQ_HELP, help(drag == D_CELL ? Vec(IQ_COLS[dragCol].x + 0.5f * IQ_COLS[dragCol].w, IQ_PY + (dragP + 0.5f) * IQ_PP) : mouse), sfs::SCREEN_TEXT, NVG_ALIGN_LEFT);
 	}
 };
 
@@ -1954,13 +2310,14 @@ struct IncquencerWidget : ModuleWidget {
 		disp->box.size = mm2px(Vec(IQ_SW, IQ_SH));
 		addChild(disp);
 
-		static const char* const NAMES[11] = {"RUN", "RESET", "NEXT", "GATHER", "PLAYERS", "STAY", "VARY", "SPREAD", "REST", "ROOT", "SCALE"};
+		static const char* const NAMES[11] = {"RUN", "RESET", "NEXT", "GATHER", "", "FOLLOW", "SPREAD", "REST", "", "ROOT", "SCALE"};
 		for (int i = 0; i < 11; i++) {
+			if (!NAMES[i][0]) continue;
 			lbl->link(IQ_PX[i], IQ_YK, IQ_PX[i], IQ_YC);
 			lbl->rogan(IQ_PX[i], IQ_YK, NAMES[i]);
 		}
-		lbl->divider(63.5f, 82.55f, 63.5f, 107.95f);
-		lbl->divider(139.7f, 82.55f, 139.7f, 107.95f);
+		lbl->divider(71.12f, 82.55f, 71.12f, 107.95f);
+		lbl->divider(132.08f, 82.55f, 132.08f, 107.95f);
 
 		addParam(createLightParamCentered<VCVLightLatch<MediumSimpleLight<GreenLight>>>(
 			mm2px(Vec(IQ_PX[0], IQ_YK)), module, Incquencer::RUN_PARAM, Incquencer::RUN_LIGHT));
@@ -1968,11 +2325,9 @@ struct IncquencerWidget : ModuleWidget {
 		addParam(createParamCentered<VCVButton>(mm2px(Vec(IQ_PX[2], IQ_YK)), module, Incquencer::NEXT_PARAM));
 		addParam(createLightParamCentered<VCVLightLatch<MediumSimpleLight<WhiteLight>>>(
 			mm2px(Vec(IQ_PX[3], IQ_YK)), module, Incquencer::GATHER_PARAM, Incquencer::GATHER_LIGHT));
-		addParam(createParamCentered<Rogan1PWhite>(mm2px(Vec(IQ_PX[4], IQ_YK)), module, Incquencer::PLAYERS_PARAM));
 		addParam(createParamCentered<Rogan1PWhite>(mm2px(Vec(IQ_PX[5], IQ_YK)), module, Incquencer::STAY_PARAM));
-		addParam(createParamCentered<Rogan1PWhite>(mm2px(Vec(IQ_PX[6], IQ_YK)), module, Incquencer::VARY_PARAM));
-		addParam(createParamCentered<Rogan1PWhite>(mm2px(Vec(IQ_PX[7], IQ_YK)), module, Incquencer::SPREAD_PARAM));
-		addParam(createParamCentered<Rogan1PWhite>(mm2px(Vec(IQ_PX[8], IQ_YK)), module, Incquencer::REST_PARAM));
+		addParam(createParamCentered<Rogan1PWhite>(mm2px(Vec(IQ_PX[6], IQ_YK)), module, Incquencer::SPREAD_PARAM));
+		addParam(createParamCentered<Rogan1PWhite>(mm2px(Vec(IQ_PX[7], IQ_YK)), module, Incquencer::REST_PARAM));
 		addParam(createParamCentered<Rogan1PWhite>(mm2px(Vec(IQ_PX[9], IQ_YK)), module, Incquencer::ROOT_PARAM));
 		addParam(createParamCentered<Rogan1PWhite>(mm2px(Vec(IQ_PX[10], IQ_YK)), module, Incquencer::SCALE_PARAM));
 
@@ -1980,11 +2335,9 @@ struct IncquencerWidget : ModuleWidget {
 		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(IQ_PX[1], IQ_YC)), module, Incquencer::RESET_INPUT));
 		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(IQ_PX[2], IQ_YC)), module, Incquencer::NEXT_INPUT));
 		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(IQ_PX[3], IQ_YC)), module, Incquencer::GATHER_INPUT));
-		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(IQ_PX[4], IQ_YC)), module, Incquencer::PLAYERS_INPUT));
 		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(IQ_PX[5], IQ_YC)), module, Incquencer::STAY_INPUT));
-		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(IQ_PX[6], IQ_YC)), module, Incquencer::VARY_INPUT));
-		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(IQ_PX[7], IQ_YC)), module, Incquencer::SPREAD_INPUT));
-		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(IQ_PX[8], IQ_YC)), module, Incquencer::REST_INPUT));
+		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(IQ_PX[6], IQ_YC)), module, Incquencer::SPREAD_INPUT));
+		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(IQ_PX[7], IQ_YC)), module, Incquencer::REST_INPUT));
 		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(IQ_PX[9], IQ_YC)), module, Incquencer::ROOT_INPUT));
 		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(IQ_PX[10], IQ_YC)), module, Incquencer::SCALE_INPUT));
 
@@ -2021,12 +2374,12 @@ struct IncquencerWidget : ModuleWidget {
 				sm->addChild(createMenuItem(string::f("Generate %d new sequences", n), "", [=]() { iqEdit(m, "generate sequences", [=]() { m->generateSet(random::u32(), n); m->sel = 0; }); }));
 			sm->addChild(createMenuLabel("In the scale in force, or major when that has more than 9 notes"));
 			sm->addChild(new MenuSeparator);
-			sm->addChild(createMenuItem("The sixteen a new module holds", "", [=]() { iqEdit(m, "starting set", [=]() { m->starter(); m->meter = 2; m->sel = 0; }); }));
+			sm->addChild(createMenuItem("The sixteen a new module starts with", "", [=]() { iqEdit(m, "starting set", [=]() { m->starter(); m->meter = 2; m->sel = 0; }); }));
 			sm->addChild(createMenuItem("Clear every sequence", "", [=]() { iqEdit(m, "clear sequences", [=]() { for (int i = 0; i < IQ_MAXSEQ; i++) m->seq[i].clear(); }); }));
 		}));
-		menu->addChild(createSubmenuItem("Set every player's relation", "", [=](ui::Menu* sm) {
+		menu->addChild(createSubmenuItem("Set how every channel moves on", "", [=](ui::Menu* sm) {
 			static const char* const E[6] = {
-				"Everyone free",
+				"Every channel in its own time",
 				"A line: each stays 1 sequence behind the one before",
 				"A chain: each moves on 1 pass after the one before",
 				"A canon: each plays what the one before played 2 beats ago",
@@ -2041,26 +2394,33 @@ struct IncquencerWidget : ModuleWidget {
 		menu->addChild(createIndexSubmenuItem("A sequence's length is set in", {"Bars", "Beats", "Steps"},
 			[=]() { return m->lenUnit; }, [=](size_t i) { m->lenUnit = (int)i; }));
 		menu->addChild(new MenuSeparator);
-		menu->addChild(createIndexSubmenuItem("Players come in",
+		menu->addChild(createIndexSubmenuItem("Channels come in",
 			{"All together", "One at a time, a bar apart", "One at a time, 2 bars apart", "One at a time, 4 bars apart",
 			 "One at a time, 8 bars apart", "At random within 8 bars"},
 			[=]() { return m->entry; }, [=](size_t i) { m->entry = (int)i; }));
 		menu->addChild(createIndexSubmenuItem("At the last sequence",
-			{"Wait for everyone, then start again together", "Go round without waiting", "Stay on it",
-			 "Wait for everyone, then each player stops"},
+			{"Wait for every channel, then start again together", "Go round without waiting", "Stay on it",
+			 "Wait for every channel to reach it, then each stops", "Each channel stops when it has finished it, without waiting"},
 			[=]() { return m->endMode; }, [=](size_t i) { m->endMode = (int)i; }));
 		menu->addChild(createIndexSubmenuItem("After a reset", {"New random choices", "The same choices again"},
 			[=]() { return m->sameChoices ? 1 : 0; }, [=](size_t i) { m->sameChoices = i == 1; }));
 		menu->addChild(createMenuItem("Start again with new random choices", "", [=]() { m->seedReq = true; }));
 		menu->addChild(createBoolPtrMenuItem("Reset when RUN starts", "", &m->resetOnRun));
 		menu->addChild(new MenuSeparator);
-		sfs::addPulseWidthMenu(menu, &m->gateLen, "Gate length (a share is of the note's own length)", true);
+		menu->addChild(createSubmenuItem("Set every channel's gate length", "", [=](ui::Menu* sm) {
+			for (int i = 0; i < sfs::NUM_PULSE_WIDTHS; i++) {
+				int idx = sfs::PULSE_MENU_ORDER[i];
+				sm->addChild(createCheckMenuItem(iqGateText(idx) + (sfs::pulseIsDuty(idx) ? " of each note" : " trigger"), "",
+					[=]() { for (int p = 0; p < IQ_P; p++) if (m->pl[p].gate != idx) return false; return true; },
+					[=]() { iqEdit(m, "set gate lengths", [=]() { for (int p = 0; p < IQ_P; p++) m->pl[p].gate = idx; }); }));
+			}
+		}));
 		sfs::rootCvMenu(menu, m, Incquencer::ROOT_INPUT, m->rootCvMode);
 		menu->addChild(createBoolPtrMenuItem("Screen follows the lead", "", &m->viewFollow));
 		menu->addChild(new MenuSeparator);
-		menu->addChild(createMenuLabel("Click a column of the map to edit that sequence, right-click it for its menu"));
+		menu->addChild(createMenuLabel("Click a sequence in the arrangement to edit it, right-click it for its menu"));
 		menu->addChild(createMenuLabel("Click to add a note, drag it to move it, drag its right end to lengthen it, click it to delete it"));
-		menu->addChild(createMenuLabel("Drag the note names to scroll; drag SEQUENCES and BARS up and down"));
+		menu->addChild(createMenuLabel("Drag the note names to scroll; click a channel's number to switch it on or off"));
 		menu->addChild(createMenuLabel("MIDI files can also be dropped on the module"));
 	}
 };

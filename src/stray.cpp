@@ -131,7 +131,7 @@ struct Stray : Module {
 	double slotPos = 0.0;
 	int64_t slot = 0, decided = 0;
 	dsp::SchmittTrigger clockTrig, jumpTrig, freezeTrig;
-	dsp::BooleanTrigger jumpBtn;
+	dsp::BooleanTrigger jumpBtn{};   // braced: cppcheck cannot see the SDK's own initialiser
 	bool clocked = false, skipped = false;
 	double period = 0.0, sinceEdge = 0.0;
 	int64_t beats = 0;
@@ -887,8 +887,9 @@ struct StrayDisplay : OpaqueWidget {
 		// frozen: where the loop starts over, a line with a diamond between the halves
 		int64_t fl = m->frzLen;
 		if (m->frozen && fl > 0) {
-			double pos = (double)((m->now - m->frzAt) % fl);       // how far back the last start is
-			for (; pos <= m->span * m->T; pos += (double)fl) {
+			const int64_t first = (m->now - m->frzAt) % fl;       // how far back the last start is
+			for (int64_t back = first; (double)back <= m->span * m->T; back += fl) {
+				const double pos = (double)back;
 				float x = xb - (float)(pos / m->T) * perRep, r = mm2px(0.9f), yc = 0.5f * (ya + yb);
 				nvgBeginPath(vg); nvgMoveTo(vg, x, ya); nvgLineTo(vg, x, yb);
 				nvgStrokeColor(vg, nvgTransRGBA(sfs::SCREEN_HOT, 170)); nvgStrokeWidth(vg, 0.8f); nvgStroke(vg);

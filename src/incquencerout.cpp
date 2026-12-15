@@ -2,15 +2,15 @@
 #include "panel-style.hpp"
 #include "incquencer-messages.hpp"
 
-// ─── Incquencer Out: a row of jacks per player ──────────────────────────────
-// Sits to the RIGHT of an Incquencer. Eight rows, one a player, by the five
+// ─── Incquencer Out: a row of jacks per channel ──────────────────────────────
+// Sits to the RIGHT of an Incquencer. Eight rows, one a channel, by the five
 // things Incquencer sends for each. Everything is 0 V when there is no
 // Incquencer beside it.
 
 struct IncquencerOut : Module {
 	enum ParamId { PARAMS_LEN };
 	enum InputId { INPUTS_LEN };
-	enum OutputId { ENUMS(OUT_OUTPUT, IQO_NCOL * IQO_NCH), OUTPUTS_LEN };   // col * IQO_NCH + player
+	enum OutputId { ENUMS(OUT_OUTPUT, IQO_NCOL * IQO_NCH), OUTPUTS_LEN };   // col * IQO_NCH + channel
 	enum LightId { LIGHTS_LEN };
 
 	IncquencerOut() {
@@ -19,7 +19,7 @@ struct IncquencerOut : Module {
 			"position (0V on the first sequence, 10V on the last)", "move (a trigger when it changes sequence)"};
 		for (int c = 0; c < IQO_NCOL; c++)
 			for (int p = 0; p < IQO_NCH; p++)
-				configOutput(OUT_OUTPUT + c * IQO_NCH + p, string::f("Player %d %s", p + 1, N[c]));
+				configOutput(OUT_OUTPUT + c * IQO_NCH + p, string::f("Channel %d %s", p + 1, N[c]));
 	}
 
 	void process(const ProcessArgs& args) override {

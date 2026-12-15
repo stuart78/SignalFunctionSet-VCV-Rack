@@ -60,6 +60,8 @@ Modules grouped by function:
 - [Note](#note): Pitched CV/gate sequencer with 19 scales
 - [Chance](#chance): Generative melodic walk sequencer (8 seeded patterns)
 - [Canon](#canon): Four arpeggiators reading one chord progression
+- [Incquencer](#incquencer): Up to eight channels repeat short sequences and move on at different times
+  - [Incquencer Out (Expander)](#incquencer-out-expander): each channel on its own row of jacks
 - [Wake](#wake): Four-channel sequence generator based on competing cycle racers
 - [Fugue](#fugue): 8-step harmonic deviation sequencer (3 voices)
   - [Fugue X (Expander)](#fugue-x-expander)
@@ -818,9 +820,9 @@ A stereo delay with a buffer several times longer than the delay. Each side norm
 - **TIME and SPAN.** TIME is 20 ms to 5 s, or a ratio of the clock from 1/8 to 8, including 3/8 and 5/8. SPAN sets the buffer to 1 to 16 times the delay.
 - **EVERY and CHANCE** set how often a side may move, from every four repeats to every eighth of one, and how likely it is to. FADE sets the crossfade, which ends on the beat, so a note that starts there is heard whole.
 - **POINTS** sets where it can read from: whole repeats, halves, thirds, quarters, eighths, or anywhere. On a grid, material that was in time stays in time.
-- **STEREO** is the chance that the right side chooses its own point. At 0 both sides read from the same one.
+- **STEREO** is the chance that the right side moves to a point of its own instead of the left side's point. At 0 both sides read from the same one.
 - **FREEZE** stops recording and loops what is in the buffer, while the read points keep moving. The screen marks where the loop starts over. When FREEZE goes off, new sound is recorded straight after the loop.
-- **JUMP** moves to another point at once. Holding the mouse on the screen holds a side at the point under it, the left side in the top half and the right in the bottom.
+- **JUMP** moves to another point at once. While the mouse button is down on the screen, a side reads from the point under the mouse, the left side in the top half and the right in the bottom.
 
 **Controls:** Time, Span, Chance, Fade, Every, Points, Feedback, Tone, Stereo, Mix, Freeze, Jump.
 **Inputs:** L, R (normalled from L), Clock, Freeze gate, Jump trigger, and a CV for every other control.
@@ -1090,6 +1092,40 @@ Four arpeggiators reading one chord progression. Canon holds four chords (sets) 
 **Outputs:** A V/OCT and a Gate per channel.
 
 **Context menu:** Progressions, per-channel step offset, restart on set change, wander may rest, screen follows the set playing, what a missed note does.
+
+#### Incquencer
+
+<img src="screenshots/Incquencer.png" alt="Incquencer panel" height="320"> 
+
+**[Incquencer on signalfunctionset.com →](https://signalfunctionset.com/projects/incquencer)**
+
+Incquencer stores a set of short sequences, and up to eight channels play through it. Each channel repeats a sequence a number of times before moving on to the next, so the channels spread across several sequences and come back together. It is modelled on how the composer Terry Riley's *In C* is performed, where every player repeats each pattern as many times as they like before moving on. The set contains 1 to 64 sequences of 1 to 8 bars each, one note at a time, in sixteenths. Riley's patterns are not included; a new module starts with sixteen of our own, and a score can be entered by hand or imported from MIDI. Incquencer is 34HP.
+
+**Features:**
+- **Channels move on only at the end of a pass.** Each sequence has a count of how many times it is played (PLAY N TIMES on the SEQUENCE tab). FOLLOW is bipolar. At its centre every channel plays a sequence exactly that many times. To the left a channel may move on after as little as a quarter of the count, and to the right it may stay for up to four times the count. REST is the chance a channel sits out a pass.
+- **SPREAD** is the most sequences between the channel at the front and the one at the back. At 0 everyone is on the lead's sequence.
+- **Relations.** Each channel can stay behind, stay ahead of, move after, move with, keep apart from, or copy (a canon, BY beats later) a lower-numbered channel. Channel 1 is the lead, and can be set so no channel passes it, to ignore SPREAD, never to rest, or to move only on NEXT.
+- **Per channel:** on or off, mute, REPEATS (a multiple of every count), SPEED (x1/4 to x2), OCTAVE and gate length (100% of each note by default).
+- **Five endings** at the last sequence: wait and start again together, go round without waiting, stay on it, wait for every channel and then each stops, or each stops as it finishes.
+- **GATHER** brings every channel up to the one at the front; NEXT then moves the group on. NEXT is polyphonic, so cable channel N moves channel N.
+- **Three tabs.** ARRANGEMENT shows every channel against every sequence, how far through its stay each one is, and which are waiting. SEQUENCE is a piano roll with velocity, one row per degree of the scale. CHANNELS is a row per channel that reads as a sentence, with a line of help for the setting under the mouse.
+- **MIDI import**: a file as one sequence, or a sequence per track, marker, bar or 2, 4 or 8 bars, using the file's own bars; a folder gives a sequence per file. Drop files on the module or use the menu. Edits and imports can be undone.
+- **Generate** writes each new sequence as a small change to the one before, so neighbouring sequences share most of their notes.
+- Pitches are stored as semitones from the root and put on the scale as they play, so ROOT and SCALE (including Key's scale bus) change the key without changing what was written.
+
+**Controls:** Run, Reset, Next, Gather, Follow, Spread, Rest, Root, Scale.
+**Inputs:** Clock (one pulse per sixteenth), Run, Reset, Next (poly), Gather, Mute (poly), and a CV for Follow, Spread, Rest, Root and Scale.
+**Outputs:** V/OCT, Gate, Vel, Pos (0 V on the first sequence, 10 V on the last) and Move (a trigger when a channel changes sequence), polyphonic with one cable channel per channel; EOC.
+
+**Context menu:** import MIDI, generate or clear sequences, set how every channel moves on (in its own time, a line, a chain, a canon, pairs an octave apart, one sequence at three speeds), time signature, the unit a sequence's length is set in, how channels come in, what happens at the last sequence, what a reset does, every channel's gate length, screen follows the lead.
+
+##### Incquencer Out (Expander)
+
+<img src="screenshots/IncquencerOut.png" alt="Incquencer Out panel" height="320"> 
+
+Gives each of Incquencer's channels its own row of jacks: V/OCT, GATE, VEL, POS and MOVE. Place it directly to Incquencer's right. It carries the same signals as Incquencer's polyphonic outputs. Incquencer Out is 13HP.
+
+**Outputs:** Per channel, V/OCT, Gate, Vel, Pos, Move.
 
 #### Wake
 

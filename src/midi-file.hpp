@@ -37,6 +37,7 @@ struct MidiFile {
 		while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) {
 			d.insert(d.end(), buf, buf + n);
 			if (d.size() > 32u * 1024u * 1024u) { std::fclose(f); return fail("The file is too large"); }
+			if (n < sizeof(buf)) break;   // end of file or an error: no further read
 		}
 		std::fclose(f);
 		return parse(d.data(), d.size());
