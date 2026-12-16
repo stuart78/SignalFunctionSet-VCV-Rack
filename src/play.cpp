@@ -124,9 +124,14 @@ struct SfzRegion {
 	bool  xfVelPower = true, xfKeyPower = true;      // equal power, or linear gain
 	std::shared_ptr<std::vector<uint8_t>> embed;     // the sample's file, when the .sfz carries it (<sample> data=)
 	int   swLast = -1;               // SFZ `sw_last` (keyswitch articulation), -1 = none
-	// SFZ `amp_veltrack` as 0..1 (negative = inverted). <0 means the file didn't say —
-	// see playVelGain(): we only apply velocity tracking when it's actually stated.
+	// SFZ `amp_veltrack` as 0..1 (negative = inverted). <0 means the file didn't say,
+	// and playVelGain() then follows velocity linearly.
 	float velTrack = -2.f;
+	// An SFZ file that does not state amp_veltrack, written to the standard, whose
+	// default is 100 (a square law). Not set for Record's files from before
+	// Record format 2 or for DecentSampler. The module's velSpec decides whether it
+	// applies, so a patch from before 2.28.1 keeps the linear response.
+	bool velSpec = false;
 	std::shared_ptr<std::vector<float>> velCurve;    // SFZ `amp_velcurve_N`, one level per velocity
 	// What cuts what off: a region that starts in group N stops the sounding ones
 	// with offBy N (SFZ). Tags do the same job in DecentSampler, as bits.
@@ -685,6 +690,7 @@ static bool parseSfz(const std::string& path, Instrument& inst, const std::map<s
 		float amp = std::max(0.f, getf(m, "amplitude", 100.f) / 100.f);
 		if (amp != 1.f) r.volGain *= amp;
 		if (m.count("amp_veltrack")) r.velTrack = clamp(getf(m, "amp_veltrack", 100.f) / 100.f, -1.f, 1.f);
+		else r.velSpec = !oldRecord;
 		r.offsetFrames = std::max(0L, (long)geti(m, "offset", 0));
 		r.endFrames    = (geti(m, "end", 0) > 0) ? (long)geti(m, "end", 0) + 1 : 0;      // end is played
 		r.pan          = clamp(getf(m, "pan", 0.f) / 100.f, -1.f, 1.f);
@@ -1590,6 +1596,11 @@ struct Play : Module {
 	// instrument list's selection, the grid's key map and the audition all
 	// belong to one channel's instrument, and this says whose (menu).
 	int dispChan = 0;
+	// L and R carry one channel per GATE/V/OCT channel instead of the mix (issue #22).
+	// outN is how many the voice mixer fills this sample, 0 when the outs are the mix.
+	bool polyOut = false;
+	int outN = 0;
+	float chL[PLAY_MAX_VOICES] = {}, chR[PLAY_MAX_VOICES] = {};
 	uint32_t rng = 0x9E3779B9u;              // random layers and takes (audio thread)
 	int lastTake[65] = {};                   // per sequence length: the take the last random draw gave
 	bool oneShot = false;                   // true = play samples through, ignoring gate-off (drums)
@@ -1604,6 +1615,10 @@ struct Play : Module {
 	// V/OCT moves a note while its gate is high: glides, vibrato, pitches between
 	// the keys. Off, it is rounded to a semitone and read once, as before 2.27.2.
 	bool followPitch = true;
+	// An SFZ file that does not state amp_veltrack follows velocity on a square law,
+	// the format's default. Before 2.28.1 it followed velocity linearly, and a patch
+	// from before keeps that until the menu item is changed.
+	bool velSpec = true;
 	float chanBend[PLAY_MAX_VOICES], chanSemis[PLAY_MAX_VOICES] = {};
 	int chanNote[PLAY_MAX_VOICES] = {};
 	bool suspended = false;                 // true while the instrument list is being restructured
@@ -1939,7 +1954,8 @@ struct Play : Module {
 			PlayMix mix;
 			if (!r->mods.empty()) playMix(*r, src, mix);
 			v.pos = (double)r->offsetFrames;
-			v.amp = playVelGain(vel, *r, mix.velTrack > -9.f ? mix.velTrack : r->velTrack) * layer[k].gain;
+			v.amp = playVelGain(vel, *r, mix.velTrack > -9.f ? mix.velTrack
+			                           : (velSpec && r->velSpec) ? 1.f : r->velTrack) * layer[k].gain;
 			v.bend = 1.f; v.inFade = false;
 			v.envStage = 0;                                                   // attack from wherever env is (smooth on steal)
 			// a voice whose sample simply ran out is left with its envelope open,
@@ -2018,6 +2034,7 @@ struct Play : Module {
 		curInstrument = instrumentFor(dispChan);
 
 		if (suspended || instruments.empty()) {
+			outputs[L_OUTPUT].setChannels(1); outputs[R_OUTPUT].setChannels(1);
 			outputs[L_OUTPUT].setVoltage(0.f); outputs[R_OUTPUT].setVoltage(0.f);
 			ctlShown = -1;
 			return;
@@ -2070,6 +2087,8 @@ struct Play : Module {
 			for (auto& v : voices) if (v.active && v.modded) followControls(v);
 		}
 		const float ctlK = std::min(1.f, 200.f * args.sampleTime);        // 5 ms
+		outN = polyOut ? nch : 0;
+		for (int c = 0; c < outN; c++) chL[c] = chR[c] = 0.f;
 		float outL = 0.f, outR = 0.f;
 		for (auto& v : voices) {
 			if (!v.active) continue;
@@ -2136,6 +2155,13 @@ struct Play : Module {
 			float ggain = v.amp * v.env * r.volGain * v.lvl * v.mG;
 			outL += sl * ggain * v.panL * 1.4142135624f;
 			outR += sr * ggain * v.panR * 1.4142135624f;
+			if (outN > 0) {
+				// a note from the screen sounds on the channel the screen shows
+				int c = (v.chan == GRID_UI_CHAN) ? dispChan : v.chan;
+				if (c < 0 || c >= outN) c = 0;
+				chL[c] += sl * ggain * v.panL * 1.4142135624f;
+				chR[c] += sr * ggain * v.panR * 1.4142135624f;
+			}
 			v.pos += v.ratio * v.bend * v.mB;
 			if (loops && v.pos >= r.loopEnd) {
 				double len = (double)(r.loopEnd - r.loopStart);
@@ -2145,8 +2171,20 @@ struct Play : Module {
 			}
 		}
 		// -- output -- (LEVEL and its CV are already in each voice's v.lvl)
-		outputs[L_OUTPUT].setVoltage(clamp(outL * 5.f, -10.f, 10.f));
-		outputs[R_OUTPUT].setVoltage(clamp(outR * 5.f, -10.f, 10.f));
+		if (outN > 0) {
+			outputs[L_OUTPUT].setChannels(outN);
+			outputs[R_OUTPUT].setChannels(outN);
+			for (int c = 0; c < outN; c++) {
+				outputs[L_OUTPUT].setVoltage(clamp(chL[c] * 5.f, -10.f, 10.f), c);
+				outputs[R_OUTPUT].setVoltage(clamp(chR[c] * 5.f, -10.f, 10.f), c);
+			}
+		}
+		else {
+			outputs[L_OUTPUT].setChannels(1);
+			outputs[R_OUTPUT].setChannels(1);
+			outputs[L_OUTPUT].setVoltage(clamp(outL * 5.f, -10.f, 10.f));
+			outputs[R_OUTPUT].setVoltage(clamp(outR * 5.f, -10.f, 10.f));
+		}
 
 		if (++statusDiv >= 256) { statusDiv = 0; refreshDisplay(); }
 	}
@@ -2564,10 +2602,12 @@ struct Play : Module {
 		json_t* cj = controlsToJson();
 		if (json_array_size(cj)) json_object_set_new(root, "controls", cj); else json_decref(cj);
 		json_object_set_new(root, "oneShot", json_boolean(oneShot));
+		if (polyOut) json_object_set_new(root, "polyOut", json_true());
 		json_object_set_new(root, "dispChan", json_integer(dispChan));
 		json_object_set_new(root, "envMode", json_integer(envMode));
 		json_object_set_new(root, "envExact", json_boolean(envExact));
 		json_object_set_new(root, "followPitch", json_boolean(followPitch));
+		json_object_set_new(root, "velSpec", json_boolean(velSpec));
 		json_object_set_new(root, "kbView", json_integer(kbView));
 		json_object_set_new(root, "gridLayout", json_integer(gridLayout));
 		json_object_set_new(root, "gridRoot", json_integer(gridRoot));
@@ -2620,12 +2660,14 @@ struct Play : Module {
 	}
 	void dataFromJson(json_t* root) override {
 		if (json_t* j = json_object_get(root, "oneShot")) oneShot = json_boolean_value(j);
+		polyOut = json_boolean_value(json_object_get(root, "polyOut"));
 		if (json_t* j = json_object_get(root, "dispChan")) dispChan = clamp((int)json_integer_value(j), 0, 15);
 		// a patch from before these existed plays as it did
 		json_t* em = json_object_get(root, "envMode");
 		envMode = em ? clamp((int)json_integer_value(em), 0, 2) : (int)ENV_OFF;
 		envExact = json_boolean_value(json_object_get(root, "envExact"));
 		followPitch = json_boolean_value(json_object_get(root, "followPitch"));
+		velSpec = json_boolean_value(json_object_get(root, "velSpec"));
 		if (json_t* j = json_object_get(root, "kbView")) kbView = clamp((int)json_integer_value(j), 0, 1);
 		if (json_t* j = json_object_get(root, "gridLayout")) gridLayout = clamp((int)json_integer_value(j), 0, 2);
 		if (json_t* j = json_object_get(root, "gridRoot")) gridRoot = clamp((int)json_integer_value(j), 0, 11);
@@ -3274,6 +3316,9 @@ struct PlayWidget : ModuleWidget {
 			if (orphan) menu->addChild(createMenuLabel("The original files are not on this computer"));
 		}
 		menu->addChild(createBoolPtrMenuItem("One-shot (play through, ignore gate-off)", "", &m->oneShot));
+		menu->addChild(createIndexSubmenuItem("LEFT and RIGHT outputs",
+			{"The mix of every note", "One channel per GATE channel"},
+			[m]() { return (size_t)(m->polyOut ? 1 : 0); }, [m](size_t i) { m->polyOut = (i == 1); }));
 		{
 			std::vector<std::string> chans;
 			for (int c = 0; c < 16; c++) chans.push_back(string::f("Channel %d", c + 1));
@@ -3283,6 +3328,9 @@ struct PlayWidget : ModuleWidget {
 			{"Off (fast release)", "The instrument's own", "Default ADSR (smooth)"},
 			[m]() { return (size_t)m->envMode; }, [m](size_t i) { m->envMode = (int)i; m->envExact = true; }));
 		menu->addChild(createBoolPtrMenuItem("V/OCT moves a held note", "", &m->followPitch));
+		menu->addChild(createIndexSubmenuItem("SFZ velocity when the file sets no amp_veltrack",
+			{"Squared (the SFZ default)", "Linear (Play before 2.28.1)"},
+			[m]() { return (size_t)(m->velSpec ? 0 : 1); }, [m](size_t i) { m->velSpec = (i == 0); }));
 
 		menu->addChild(new MenuSeparator);
 		menu->addChild(createMenuLabel("Grid view"));

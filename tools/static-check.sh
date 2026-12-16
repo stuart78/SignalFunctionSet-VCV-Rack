@@ -159,7 +159,27 @@ else
     pn=1
 fi
 
-total=$((n + tn + mn + dn + pn))
+# No thread_local anywhere. On macOS a dylib with thread-local storage can never
+# be unloaded, and Rack's restart after a plugin update runs main() again in the
+# same process: the old plugin stayed in memory, the update loaded the OLD code
+# against the NEW plugin.json, and Rack rejected the plugin (2.23.0 to 2.28.0,
+# from one thread_local in cistern-engine.hpp). Users saw the update offered
+# again, modules reported missing, and a crash on the second update.
+ln=0
+tl="$(grep -rn -E '^[^/]*\b(thread_local|__thread|_Thread_local)\b' "$ROOT"/src --include='*.cpp' --include='*.hpp' --include='*.h' --include='*.c' | grep -v -E '/(dr_wav|dr_flac|miniz)\.' || true)"
+if [ -n "$tl" ]; then
+    echo
+    echo "── thread_local in the plugin (it can then never be unloaded) ──"
+    printf '%s\n' "$tl" | sed "s|^$ROOT/||"
+    ln=$(printf '%s\n' "$tl" | wc -l | tr -d ' ')
+fi
+if [ -f "$ROOT/plugin.dylib" ] && otool -l "$ROOT/plugin.dylib" 2>/dev/null | grep -q __thread_vars; then
+    echo
+    echo "── plugin.dylib has a __thread_vars section (thread-local storage) ──"
+    ln=$((ln + 1))
+fi
+
+total=$((n + tn + mn + dn + pn + ln))
 echo
-echo "$n cppcheck + $tn clang-tidy + $mn manifest + $dn dark panels + $pn thumbnails = $total finding(s) in our own sources."
+echo "$n cppcheck + $tn clang-tidy + $mn manifest + $dn dark panels + $pn thumbnails + $ln thread-local = $total finding(s) in our own sources."
 exit "$total"

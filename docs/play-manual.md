@@ -37,6 +37,10 @@ By default a patch saves only where its instruments are, so it needs the same fi
 
 **Outputs:** L / R.
 
+By default L and R carry the mix of every note. With **LEFT and RIGHT outputs: One channel per GATE channel** in the context menu, they carry one channel for each GATE channel instead, so each note can go through its own VCA, filter or effect. A note played from the screen sounds on the channel the screen shows.
+
+An SFZ file that does not set `amp_veltrack` follows velocity on a square law, which is the SFZ format's default (`amp_veltrack=100`). Before version 2.28.1 Play followed velocity linearly in that case, which made soft notes too loud. A patch saved before then keeps the linear response until **SFZ velocity when the file sets no amp_veltrack** is changed in the context menu. Instruments made by Record set `amp_veltrack` themselves and are not affected.
+
 Polyphony comes from the V/OCT and GATE cable channels. Patch a polyphonic sequencer and you get one note per channel, up to 16. A **mono** cable broadcasts to all voices, so a single velocity cable applies to the whole chord rather than leaving voices 2+ silent.
 
 Voices are pitched by resampling: the ratio is derived from the note's distance from the region's `pitch_keycenter`, plus any `tune`, plus the sample rate difference. 

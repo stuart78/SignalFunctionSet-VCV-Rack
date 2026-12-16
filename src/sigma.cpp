@@ -348,6 +348,11 @@ struct Sigma : Module {
 	// same one.
 	enum Alloc { ALLOC_FIRST, ALLOC_ROLL };
 	int allocMode = ALLOC_FIRST;
+	// How many voices notes are given (issue #14). Sigma's cost follows the voices
+	// that are sounding, and a mono gate with a long release can keep eight or more
+	// ringing, so this caps the cost. A new note past the limit takes the quietest
+	// released voice, or the quietest held one when none is released.
+	int maxVoices = SG_VOICES;
 	// What the PITCH tab snaps to. Free is how it behaved; the other three
 	// exist because a partial retuned to 4x or 10x wants to land ON the ratio,
 	// and hunting +1200.0 cents by dragging a bar is not something anyone
@@ -1300,30 +1305,37 @@ struct Sigma : Module {
 		// unless you fed it a poly cable. A note-on now takes an idle voice if
 		// there is one, and otherwise steals the quietest, which is the one
 		// nobody will miss.
+		const int nv = clamp(maxVoices, 1, SG_VOICES);
 		for (int c = 0; c < nch; c++) {
 			bool gate = inputs[GATE_INPUT].getVoltage(c) >= 1.f;
 			int v = chanVoice[c];
+			// -2: this channel's gate is still high, but a newer note took its voice.
+			// It waits for the gate to fall, or it would take the voice straight back.
+			if (v == -2) { if (!gate) chanVoice[c] = -1; continue; }
 			if (gate && v < 0) {
 				int pick = -1;
 				if (allocMode == ALLOC_ROLL) {
 					// step to the next voice that no channel is holding
-					for (int k = 0; k < SG_VOICES; k++) {
-						int cand = (rollNext + k) % SG_VOICES;
+					for (int k = 0; k < nv; k++) {
+						int cand = (rollNext + k) % nv;
 						if (!voice[cand].on) { pick = cand; break; }
 					}
-					rollNext = (pick + 1) % SG_VOICES;
+					rollNext = (pick + 1) % nv;
 				}
-				for (int k = 0; pick < 0 && k < SG_VOICES; k++)
+				for (int k = 0; pick < 0 && k < nv; k++)
 					if (voice[k].mStage == ST_IDLE) { pick = k; break; }
 				if (pick < 0) {
 					float q = 1e9f;
-					for (int k = 0; k < SG_VOICES; k++)
+					for (int k = 0; k < nv; k++)
 						if (!voice[k].on && voice[k].mEnv < q) { q = voice[k].mEnv; pick = k; }
 					if (pick < 0) {                 // every voice still held
-						for (int k = 0; k < SG_VOICES; k++)
+						for (int k = 0; k < nv; k++)
 							if (voice[k].mEnv < q) { q = voice[k].mEnv; pick = k; }
 					}
 				}
+				// a held voice taken from another channel is no longer that channel's
+				for (int o = 0; o < SG_VOICES; o++)
+					if (o != c && chanVoice[o] == pick) chanVoice[o] = -2;
 				chanVoice[c] = v = pick;
 				Voice& V = voice[v];
 				V.on = true;
@@ -1697,6 +1709,7 @@ struct Sigma : Module {
 		json_object_set_new(root, "tab", json_integer(dispTab));
 		json_object_set_new(root, "nPartials", json_integer(nPartials));
 		json_object_set_new(root, "allocMode", json_integer(allocMode));
+		if (maxVoices != SG_VOICES) json_object_set_new(root, "voices", json_integer(maxVoices));
 		json_object_set_new(root, "pitchSnap", json_integer(pitchSnap));
 		return root;
 	}
@@ -1722,6 +1735,10 @@ struct Sigma : Module {
 			nPartials = clamp((int)json_integer_value(j), 1, SG_MAXP);
 		if (json_t* j = json_object_get(root, "allocMode"))
 			allocMode = clamp((int)json_integer_value(j), 0, 1);
+		{
+			json_t* j = json_object_get(root, "voices");
+			maxVoices = j ? clamp((int)json_integer_value(j), 1, SG_VOICES) : SG_VOICES;
+		}
 		if (json_t* j = json_object_get(root, "pitchSnap"))
 			pitchSnap = clamp((int)json_integer_value(j), 0, 3);
 	}
@@ -2475,6 +2492,16 @@ struct SigmaWidget : ModuleWidget {
 			[=](int i) { m->nPartials = SG_COUNTS[clamp(i, 0, SG_NCOUNT - 1)]; }));
 		menu->addChild(createIndexPtrSubmenuItem("Voice allocation",
 			{"First available", "Rolling"}, &m->allocMode));
+		{
+			static const int VOICES[] = {16, 8, 4, 2, 1};
+			menu->addChild(createIndexSubmenuItem("Voices",
+				{"16", "8", "4", "2", "1"},
+				[=]() {
+					for (int i = 0; i < 5; i++) if (VOICES[i] == m->maxVoices) return i;
+					return 0;
+				},
+				[=](int i) { m->maxVoices = VOICES[clamp(i, 0, 4)]; }));
+		}
 		menu->addChild(createIndexPtrSubmenuItem("PITCH tab snaps to",
 			{"Free", "Cents", "Semitones", "Octaves"}, &m->pitchSnap));
 

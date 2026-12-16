@@ -185,7 +185,14 @@ inline V3 lambert(Rng& r, const V3& n) {
 	for (;;) { V3 d = n + randDir(r); double l = d.len(); if (l > 1e-6) return d * (1.0 / l); }
 }
 // nearest surface along o + t d, t > eps: returns t, the normal, the material
-inline bool intersect(const Space& s, const V3& o, const V3& d, double& tHit, V3& nHit, int& mat) {
+// `seen` is scratch space owned by the caller, one per thread. It was a
+// static thread_local, and a thread_local anywhere in a macOS dylib means the
+// dylib can never be unloaded. Rack's restart after a plugin update runs main()
+// again in the same process, so the plugin stayed in memory and the update
+// loaded the OLD code against the NEW plugin.json, which Rack rejected
+// (a module listed in the manifest is not defined by the plugin).
+inline bool intersect(const Space& s, const V3& o, const V3& d, double& tHit, V3& nHit, int& mat,
+                      std::vector<int>& seen) {
 	tHit = 1e30; bool any = false;
 	for (const Plane& p : s.planes) {
 		double den = p.n.dot(d);
@@ -212,7 +219,7 @@ inline bool intersect(const Space& s, const V3& o, const V3& d, double& tHit, V3
 		double tEnd = std::min(tHit, 200.0);
 		int steps = (int)(tEnd * std::sqrt(d.x * d.x + d.z * d.z) / (s.cell * 0.5)) + 2;
 		int last = -1;
-		static thread_local std::vector<int> seen; seen.clear();
+		seen.clear();
 		for (int i = 0; i <= steps; i++) {
 			double t = tEnd * i / steps;
 			int cx = (int)((o.x + t * d.x - s.lo.x) / s.cell), cz = (int)((o.z + t * d.z - s.lo.z) / s.cell);
@@ -739,12 +746,13 @@ inline void rayDecay(const Space& s, const BuildParams& bp, const V3& src, doubl
 	// long before a stone room's energy runs out (which takes ~300 bounces), and
 	// 4000 x 1000 took four seconds in the larger scans
 	const int N = 2000;
+	std::vector<int> seen;
 	for (int r = 0; r < N; r++) {
 		V3 o = src, d = randDir(rng);
 		double en[NB]; for (int b = 0; b < NB; b++) en[b] = 1.0;
 		for (int bounce = 0; bounce < 200; bounce++) {
 			double t; V3 n; int mat;
-			if (!intersect(s, o, d, t, n, mat)) { for (int b = 0; b < NB; b++) before[b] += en[b]; break; }
+			if (!intersect(s, o, d, t, n, mat, seen)) { for (int b = 0; b < NB; b++) before[b] += en[b]; break; }
 			L += t; nseg++;
 			o = o + d * t;
 			const Material& M = MATERIALS[mat];
@@ -889,13 +897,14 @@ inline std::unique_ptr<Program> trace(const Space& s, const BuildParams& bp, dou
 		}
 		// the rays
 		Rng rng(bp.seed + 7919 * k);
+		std::vector<int> seen;
 		for (int ray = 0; ray < bp.rays; ray++) {
 			V3 o = src, d = randDir(rng);
 			double en[NB]; for (int b = 0; b < NB; b++) en[b] = 1.0;
 			double travelled = 0;
 			for (int bounce = 0; bounce < 400 && travelled < maxLen + excess[k]; bounce++) {
 				double t; V3 n; int mat;
-				if (!intersect(s, o, d, t, n, mat)) break;
+				if (!intersect(s, o, d, t, n, mat, seen)) break;
 				// the receiver: closest approach on this segment, after the first bounce
 				// (the direct path is added exactly above)
 				if (bounce > 0) {

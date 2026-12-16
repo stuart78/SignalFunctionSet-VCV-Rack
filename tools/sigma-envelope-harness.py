@@ -142,6 +142,7 @@ struct Rig {
 	float envSpr = 0.f;
 	enum { ALLOC_FIRST, ALLOC_ROLL };
 	int allocMode = ALLOC_FIRST;
+	int maxVoices = SG_VOICES;
 	int rollNext = 0;
 	P params[Sigma::PARAMS_LEN];
 	float lfoPhase[3] = {};

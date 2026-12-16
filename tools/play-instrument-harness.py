@@ -130,6 +130,9 @@ struct PlayEngine {
     enum EnvMode { ENV_OFF, ENV_SFZ, ENV_DEFAULT };
     int envMode = ENV_OFF;
     bool envExact = true;
+    bool velSpec = true;
+    int dispChan = 0, outN = 0;
+    float chL[16] = {}, chR[16] = {};
     // the controls stay where the instrument starts, apart from a keyswitch
     void setCtl(int instr, int c, float v) { instruments[instr].ctls[c].val = v; }
     PlayCtlSrc ctlSrc(int instr, int) {

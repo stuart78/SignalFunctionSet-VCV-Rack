@@ -314,6 +314,8 @@ A polyphonic multisample player. Loads an `.sfz` or DecentSampler `.dspreset` in
 
 **Features:**
 - **16-note polyphony**: one note per V/OCT + GATE cable channel, each sounding every region that matches it. A mono cable broadcasts to all voices, so a single velocity cable applies to the whole chord.
+- **One output channel per note** (menu): L and R can carry one channel per GATE channel instead of the mix, so each note can have its own VCA, filter or effect.
+- **Velocity**: an SFZ file that sets no `amp_veltrack` follows velocity on the square law the SFZ format specifies. Before 2.28.1 Play followed velocity linearly, and patches saved before then keep that until the menu setting is changed.
 - **SFZ**: key and velocity mapping, velocity curves and crossfades, round-robins and random takes, envelopes, loops and loop crossfades, hi-hat groups, libraries split across files with `#include`, and samples carried inside the `.sfz` itself.
 - **Pitch follows V/OCT** while a note is held: glides, vibrato and pitches between the keys.
 - **DecentSampler**: `.dspreset`, `.dsbundle` and `.dslibrary`, with loops and round-robins.
@@ -327,7 +329,7 @@ A polyphonic multisample player. Loads an `.sfz` or DecentSampler `.dspreset` in
 
 **Controls:** Instr, Level, Ctrl A, Ctrl B.
 **Inputs:** V/Oct (poly), Gate (poly), Vel (poly), Instr CV (poly), Level CV (poly), Ctrl A CV (poly), Ctrl B CV (poly).
-**Outputs:** L / R.
+**Outputs:** L / R (the mix, or one channel per note from the menu).
 
 See [docs/play-manual.md](docs/play-manual.md) for the full manual.
 
@@ -488,7 +490,7 @@ The GDS gave each oscillator a 16-stage amplitude *and* frequency envelope plus 
 **Inputs:** Gate, V/Oct, Velocity (all polyphonic), VCA, three LFO syncs, and CV for every macro.
 **Outputs:** L, R.
 
-**Context menu:** Preset, Partials (16/32/64), Voice allocation, PITCH tab snapping, Touch response, LFO delay and random.
+**Context menu:** Preset, Partials (16/32/64), Voice allocation, Voices (16/8/4/2/1, to limit how many notes sound at once and so the CPU use), PITCH tab snapping, Touch response, LFO delay and random.
 
 > **The clicking was the note-on, not the attack.** `g = V.mEnv` is the VCA, and a note-on zeroed it outright, so retriggering a still-sounding voice threw the output to silence in one sample, measured at 0.55–0.94 of full scale on thirteen of fourteen presets. It now re-attacks from wherever it already is.
 
@@ -864,9 +866,9 @@ See [docs/arrange-manual.md](docs/arrange-manual.md) for the full manual.
 A time-signature-aware musical clock. Most VCV clocks output evenly-spaced pulses at fixed ratios; Meter understands the musical structure of those pulses: bars, beats, swing, and time signatures with CV control. Designed to be the master clock for a Beat-driven rhythm rig: one Meter feeds many downstream sequencers, each potentially clocked from a different swung or grid subdivision.
 
 **Features:**
-- **Six Subdivision Outputs**: BAR / Quarter / Eighth / Sixteenth / Quarter Triplet / Eighth Triplet, all gate-style (1ms 10V)
+- **Six Subdivision Outputs**: BAR / Quarter / Eighth / Sixteenth / Eighth-note triplet (8T, 3 per quarter) / Sixteenth-note triplet (16T, 6 per quarter), all gate-style (1ms 10V)
 - **Per-Output Swing**: Independent ±50% swing per subdivision (BAR is always on the grid)
-- **Grid (Un-Swung) Outputs**: A second copy of each subdivision (Q/E/S/QT/ET) with no swing applied, for keeping some elements on the grid while others swing
+- **Grid (Un-Swung) Outputs**: A second copy of each subdivision (Q/E/S/8T/16T) with no swing applied, for keeping some elements on the grid while others swing
 - **Time Signature with CV**: Numerator + Denominator both knob and CV controllable; changes queued for the next bar by default (or apply immediately via context menu)
 - **External Clock Sync**: Configurable PPQN (1/2/4/8/12/16/24); LPF-smoothed BPM measurement
 - **Swing Latching**: Per-bar swing latch prevents mid-period accumulator glitches when swing changes
@@ -887,8 +889,8 @@ A time-signature-aware musical clock. Most VCV clocks output evenly-spaced pulse
 - **Per-output Swing CV** (×5, ±5V → ±50%)
 
 **Outputs:**
-- **BAR** / **Q** / **E** / **S** / **QT** / **ET**: swung subdivisions
-- **Q grid** / **E grid** / **S grid** / **QT grid** / **ET grid**: un-swung versions
+- **BAR** / **Q** / **E** / **S** / **8T** / **16T**: swung subdivisions
+- **Q grid** / **E grid** / **S grid** / **8T grid** / **16T grid**: un-swung versions
 - **RESET OUT**: fires when Reset button is pressed (downstream modules use this to reset)
 
 **Context Menu:**

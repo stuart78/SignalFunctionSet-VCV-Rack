@@ -27,7 +27,7 @@ enum SubdivisionId {
 	SUB_ETRIP
 };
 
-static const char* SUB_LABELS[NUM_OUTPUTS] = { "BAR", "Q", "8th", "16th", "QT", "8T" };
+static const char* SUB_LABELS[NUM_OUTPUTS] = { "BAR", "Q", "8th", "16th", "8T", "16T" };
 
 // Forward declaration
 struct Meter;
@@ -351,14 +351,14 @@ struct Meter : Module {
 		configOutput(QUARTER_OUTPUT,                   "Quarter note (swung)");
 		configOutput(EIGHTH_OUTPUT,                    "Eighth note (swung)");
 		configOutput(SIXTEENTH_OUTPUT,                 "Sixteenth note (swung)");
-		configOutput(QUARTER_TRIPLET_OUTPUT,           "Quarter triplet (swung)");
-		configOutput(EIGHTH_TRIPLET_OUTPUT,            "Eighth triplet (swung)");
+		configOutput(QUARTER_TRIPLET_OUTPUT,           "Eighth-note triplet, 3 per quarter (swung)");
+		configOutput(EIGHTH_TRIPLET_OUTPUT,            "Sixteenth-note triplet, 6 per quarter (swung)");
 		configOutput(RESET_OUTPUT,                     "Reset (fires on Reset button or Reset IN)");
 		configOutput(QUARTER_GRID_OUTPUT,          "Quarter note (grid, no swing)");
 		configOutput(EIGHTH_GRID_OUTPUT,           "Eighth note (grid, no swing)");
 		configOutput(SIXTEENTH_GRID_OUTPUT,        "Sixteenth note (grid, no swing)");
-		configOutput(QUARTER_TRIPLET_GRID_OUTPUT,  "Quarter triplet (grid)");
-		configOutput(EIGHTH_TRIPLET_GRID_OUTPUT,   "Eighth triplet (grid)");
+		configOutput(QUARTER_TRIPLET_GRID_OUTPUT,  "Eighth-note triplet, 3 per quarter (grid, no swing)");
+		configOutput(EIGHTH_TRIPLET_GRID_OUTPUT,   "Sixteenth-note triplet, 6 per quarter (grid, no swing)");
 	}
 
 	void onReset() override {
@@ -993,7 +993,7 @@ struct Meter : Module {
 			firePulse(SUB_EIGHTH, swingAdjustedPeriod(pulseCountEighth, basePeriods[SUB_EIGHTH], activeSwing[SUB_EIGHTH]));
 		}
 
-		// Quarter triplet
+		// Eighth-note triplet (3 per quarter; the enum still says QTRIP)
 		float qtTarget = swingAdjustedPeriod(pulseCountQTrip, basePeriods[SUB_QTRIP], activeSwing[SUB_QTRIP]);
 		if (samplesSinceQTrip >= qtTarget) {
 			samplesSinceQTrip -= qtTarget;
@@ -1001,7 +1001,7 @@ struct Meter : Module {
 			firePulse(SUB_QTRIP, swingAdjustedPeriod(pulseCountQTrip, basePeriods[SUB_QTRIP], activeSwing[SUB_QTRIP]));
 		}
 
-		// Eighth triplet
+		// Sixteenth-note triplet (6 per quarter; the enum still says ETRIP)
 		float etTarget = swingAdjustedPeriod(pulseCountETrip, basePeriods[SUB_ETRIP], activeSwing[SUB_ETRIP]);
 		if (samplesSinceETrip >= etTarget) {
 			samplesSinceETrip -= etTarget;
@@ -1233,8 +1233,8 @@ void MeterDisplay::drawLayer(const DrawArgs& args, int layer) {
 		4.f,             // QUARTER
 		2.f,             // EIGHTH
 		1.f,             // SIXTEENTH
-		4.f / 3.f,       // QUARTER TRIPLET
-		2.f / 3.f        // EIGHTH TRIPLET
+		4.f / 3.f,       // EIGHTH-NOTE TRIPLET
+		2.f / 3.f        // SIXTEENTH-NOTE TRIPLET
 	};
 
 	for (int out = 0; out < NUM_OUTPUTS; out++) {
@@ -1401,7 +1401,7 @@ void MeterDisplay::drawPreview(const DrawArgs& args) {
 	float indTop = h * 0.42f;
 	float indBottom = trackerY - 1.f;
 	float rowH = (indBottom - indTop) / 6.f;
-	int hitsPerRow[6] = {1, 4, 8, 16, 12, 24};   // BAR, Q, 8th, 16th, QT, 8T
+	int hitsPerRow[6] = {1, 4, 8, 16, 12, 24};   // BAR, Q, 8th, 16th, 8T, 16T
 
 	for (int row = 0; row < 6; row++) {
 		float yRow = indTop + (row + 0.5f) * rowH;
@@ -1458,7 +1458,7 @@ struct MeterWidget : ModuleWidget {
 		// the swing rows are named to the left of their trimpots, as RESET is
 		// of its button; a label's baseline sits 0.83 mm under the row so its
 		// capitals are centred on it
-		const char* rowNames[5] = {"Q", "8TH", "16TH", "QT", "8T"};
+		const char* rowNames[5] = {"Q", "8TH", "16TH", "8T", "16T"};
 		const float rowYs[5] = {60.95f, 71.11f, 81.27f, 91.43f, 101.59f};
 		for (int i = 0; i < 5; i++) {
 			lbl->add(46.0f, rowYs[i] + 0.83f, rowNames[i], sfs::PanelLabels::LABEL, NVG_ALIGN_RIGHT);
