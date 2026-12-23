@@ -319,7 +319,8 @@ struct HarmoniumDisplay : OpaqueWidget {
 		sfs::Eye e;
 		e.set(t.yaw, t.el, V3(0.f, 9.f, -3.f), 260.f);
 		// as large as fits, and a little lower where it would cover the AIR reading
-		for (float top = 14.f; top < 20.f; top += 0.25f) {
+		for (int i = 0; i < 24; i++) {
+			float top = 14.f + 0.25f * i;
 			e.fit(pts, Rect(mm2px(Vec(7.62f, top)), mm2px(Vec(HM_WIDE - 15.24f, HM_RULE - 3.f - top))));
 			std::vector<Vec> q;
 			for (const V3& p : pts) q.push_back(e.p(p));

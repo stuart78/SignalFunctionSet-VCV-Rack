@@ -892,6 +892,34 @@ int main(int argc, char** argv) {
 		check(same, "and the physics has the loaded leaves");
 	}
 
+	printf("== a leaf does not throw a drop out of the view ==\n");
+	{
+		// A heavy drop bounced as off a rigid leaf AND bent the leaf as if it were
+		// immovable itself, so the pair gained energy and the leaf threw the next drop
+		// harder: steel at full SIZE went to y = 18000, glass to 3100. What a leaf
+		// stores from one drop can still lift another a little, and the draught pulls,
+		// so the bound is the top of the view plus a tenth of it.
+		for (int dm : {TM_GLASS, TM_STEEL}) {
+			for (int lm = 0; lm < TP_MIX; lm++) {
+				Run r(false);
+				r.m->params[Canopy::RATE_PARAM].setValue(1.f);
+				r.m->params[Canopy::MATERIAL_PARAM].setValue((float)dm);
+				r.m->params[Canopy::SIZE_PARAM].setValue(1.f);
+				r.m->params[Canopy::LEAF_PARAM].setValue((float)lm);
+				// one material only: a light drop left from the default Mix, under a leaf a
+				// steel drop has bent, is thrown by what the leaf stored, and that is right
+				for (CanopyDrop& d : r.m->drop) d.alive = false;
+				float top = 0.f;
+				for (int i = 0, n = (int)(12.f * SR); i < n; i++) {
+					r.tick();
+					for (const CanopyDrop& d : r.m->drop) if (d.alive) top = std::max(top, d.y);
+				}
+				check(top <= CP_H + 0.25f, string::f("%-5s at full SIZE on %-6s leaves: highest drop y = %.2f (they appear at %.1f)",
+					CP_MAT[dm].name, CP_LEAF_MAT[lm].name, top, CP_H));
+			}
+		}
+	}
+
 	printf("== a heavy rain stays bounded, and what it costs ==\n");
 	{
 		Run r(false);
