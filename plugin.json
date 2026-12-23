@@ -747,6 +747,30 @@
         "Sequencer",
         "Utility"
       ]
+    },
+    {
+      "slug": "Shruti",
+      "name": "Shruti",
+      "description": "Shruti box: thirteen brass reeds over one octave, with a bellows pumped by the module, an LFO or the mouse. Tapping the box adds a rhythm to the drone.",
+      "manualUrl": "https://signalfunctionset.com/projects/shruti/",
+      "tags": [
+        "Synth voice",
+        "Physical modeling",
+        "Polyphonic"
+      ],
+      "hidden": true
+    },
+    {
+      "slug": "Harmonium",
+      "name": "Harmonium",
+      "description": "Indian hand harmonium: 42 keys, three sets of reeds with stops, five drones, a coupler and tremolo, blown by a bellows that the module, an LFO or the mouse can pump.",
+      "manualUrl": "https://signalfunctionset.com/projects/harmonium/",
+      "tags": [
+        "Synth voice",
+        "Physical modeling",
+        "Polyphonic"
+      ],
+      "hidden": true
     }
   ]
 }

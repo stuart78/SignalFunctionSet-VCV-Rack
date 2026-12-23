@@ -510,6 +510,9 @@ PLATES = {
     # the six outputs at the foot
     "incquencer": [(81.28, 110.49, 86.36, 16.51)],
     "incquencerout": [(10.16, 12.70, 50.8, 114.30)],
+    # the three outputs at the foot
+    "shruti": [(93.98, 110.49, 43.18, 16.51)],
+    "harmonium": [(119.38, 110.49, 39.37, 16.51)],
     "canon": [],
     "brigade": [(41.0, 100.33, 39.0, 16.17)],
     # only the MIX pair. The per-tape outs are interleaved with their inputs so
@@ -571,6 +574,8 @@ MODULES = {
     "diapason": ("Diapason", "src/diapason.cpp", "res/diapason.svg", {}),
     "incquencer": ("Incquencer", "src/incquencer.cpp", "res/incquencer.svg", {}),
     "incquencerout": ("IncquencerOut", "src/incquencerout.cpp", "res/incquencerout.svg", {"IQO_NCOL": 5, "IQO_NCH": 8}),
+    "shruti": ("Shruti", "src/shruti.cpp", "res/shruti.svg", {"SH_NV": 13}),
+    "harmonium": ("Harmonium", "src/harmonium.cpp", "res/harmonium.svg", {}),
     "drift":   ("Drift",   "src/quadlfo.cpp", "res/drift.svg",   {}),
     # the legacy panels, redrawn in code for dark panels (2026-11)
     "gsx": ("Gsx", "src/gsx.cpp", "res/gsx.svg", {}),
@@ -600,7 +605,7 @@ MODULES = {
 }
 
 # Panels drawn on the faceplate, with no screen, so the tool does not fill a slab.
-NO_SCREEN_SLAB = {"wheel", "flock", "carillon", "canopy", "garamut", "diapason"}
+NO_SCREEN_SLAB = {"wheel", "flock", "carillon", "canopy", "garamut", "diapason", "shruti", "harmonium"}
 
 # Panels whose ART is now the specification: the designer has drawn them, their
 # screens and plates are flattened into the export, and regenerating over one

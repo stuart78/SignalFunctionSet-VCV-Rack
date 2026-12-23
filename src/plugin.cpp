@@ -72,6 +72,8 @@ void init(Plugin* p) {
 	p->addModel(modelDiapason);
 	p->addModel(modelIncquencer);
 	p->addModel(modelIncquencerOut);
+	p->addModel(modelShruti);
+	p->addModel(modelHarmonium);
 
 	// Add modules here
 	// p->addModel(modelMyModule);

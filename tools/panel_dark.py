@@ -103,6 +103,8 @@ DARK = {
     "diapason": "diapason",
     "incquencer": "incquencer",
     "incquencerout": "incquencerout",
+    "shruti": "shruti",
+    "harmonium": "harmonium",
     "concrete": "concrete",
     "concretein": "concretein",
     "touch": "touch",
