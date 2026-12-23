@@ -760,7 +760,7 @@ struct StrayDisplay : OpaqueWidget {
 	// the point under an x, in delays, on the grid in force
 	double pointAt(float x) const {
 		double lim = module->reach() / module->T;
-		double m = syClamp((double)((x1() - x) / (x1() - x0())), 0.0, 1.0) * (double)module->span;
+		double m = syClamp((double)((x1() - x) / (x1() - x0())), 0.0, 1.0) * lim;
 		if (module->grid > 0.0) {
 			double g = module->grid;
 			m = syClamp(std::round(m / g), 1.0, std::max(1.0, std::floor(lim / g + 1e-6))) * g;
@@ -807,7 +807,7 @@ struct StrayDisplay : OpaqueWidget {
 		Stray* m = module;
 		const Stray::Tape* tp = m->tape;
 		if (!tp) return;
-		double total = (double)m->span * m->T;
+		double total = m->reach();
 		int64_t now = m->now, oldest = now - std::min(m->written, tp->size - 2 * SY_BIN);
 		double pxPer = (x1() - x0()) / total;
 		double want = total / ((x1() - x0()) * 1.2);
@@ -859,7 +859,12 @@ struct StrayDisplay : OpaqueWidget {
 		float xa = x0(), xb = x1(), ya = y0(), yb = y1();
 		float gap = mm2px(0.8f), hh = 0.5f * (yb - ya - gap);
 		float mid[2] = {ya + 0.5f * hh, yb - 0.5f * hh};
-		float perRep = (xb - xa) / m->span;
+		// The screen spans what can be reached: SPAN delays, or the whole buffer
+		// when SPAN x TIME is longer than it (the header then says "longest").
+		// Spanning SPAN delays regardless left part of the screen dark.
+		double lim = m->reach() / m->T;
+		bool capped = lim < m->span - 0.01;
+		float perRep = (float)((xb - xa) / lim);
 		NVGcolor sideCol[2] = {sfs::SCREEN_BLUE, sfs::SCREEN_HOT};
 
 		nvgSave(vg);
@@ -869,26 +874,20 @@ struct StrayDisplay : OpaqueWidget {
 			float dx = perRep * (float)m->grid;
 			if (dx >= 3.f) {
 				nvgBeginPath(vg);
-				for (int k = 1; k <= (int)std::lround(m->span / m->grid); k++) { float x = xb - k * dx; nvgMoveTo(vg, x, ya); nvgLineTo(vg, x, yb); }
+				for (int k = 1; k <= (int)std::floor(lim / m->grid + 1e-6); k++) { float x = xb - k * dx; nvgMoveTo(vg, x, ya); nvgLineTo(vg, x, yb); }
 				nvgStrokeColor(vg, sfs::SCREEN_PURP); nvgStrokeWidth(vg, 1.f); nvgStroke(vg);
 			}
 		}
 		for (int s = 0; s < 2; s++) wave(vg, s, mid[s], 0.5f * hh, nvgTransRGBA(sideCol[s], 105));
 		nvgBeginPath(vg); nvgMoveTo(vg, xb - perRep, ya); nvgLineTo(vg, xb - perRep, yb);
 		nvgStrokeColor(vg, sfs::SCREEN_DIM); nvgStrokeWidth(vg, 1.f); nvgStroke(vg);
-		// the part of the buffer past its longest
-		double lim = m->reach() / m->T;
-		if (lim < m->span - 0.01) {
-			nvgBeginPath(vg); nvgRect(vg, xa, ya, (float)(m->span - lim) * perRep, yb - ya);
-			nvgFillColor(vg, nvgTransRGBA(sfs::SCREEN_BG, 200)); nvgFill(vg);
-		}
 		nvgRestore(vg);
 
 		// frozen: where the loop starts over, a line with a diamond between the halves
 		int64_t fl = m->frzLen;
 		if (m->frozen && fl > 0) {
 			const int64_t first = (m->now - m->frzAt) % fl;       // how far back the last start is
-			for (int64_t back = first; (double)back <= m->span * m->T; back += fl) {
+			for (int64_t back = first; (double)back <= m->reach(); back += fl) {
 				const double pos = (double)back;
 				float x = xb - (float)(pos / m->T) * perRep, r = mm2px(0.9f), yc = 0.5f * (ya + yb);
 				nvgBeginPath(vg); nvgMoveTo(vg, x, ya); nvgLineTo(vg, x, yb);
@@ -927,7 +926,7 @@ struct StrayDisplay : OpaqueWidget {
 		float tx = nvgText(vg, xa, hy, a.c_str(), NULL);
 		nvgFillColor(vg, sfs::SCREEN_DIM);
 		nvgText(vg, tx, hy, string::f("  x %d = %s%s", m->span, syTimeText((float)(m->reach() / m->sr)).c_str(),
-			lim < m->span - 0.01 ? " (longest)" : "").c_str(), NULL);
+			capped ? " (longest)" : "").c_str(), NULL);
 		nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
 		std::string pr = "R " + multText(m->side[1].tgt), pl = "L " + multText(m->side[0].tgt);
 		nvgFillColor(vg, sfs::SCREEN_HOT);
@@ -939,13 +938,21 @@ struct StrayDisplay : OpaqueWidget {
 		float fy = box.size.y - mm2px(2.4f);
 		nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
 		int skip = perRep < mm2px(4.f) ? 2 : 1;
-		for (int k = 1; k < m->span; k += (k == 1 && skip == 2) ? 1 : skip) {
+		// The left edge is SPAN, or a fraction of a delay when the buffer is the
+		// limit; then only the whole delays are numbered, and one too close to
+		// the edge for its number is left out.
+		int last = capped ? (int)std::floor(lim + 1e-6) : m->span - 1;
+		for (int k = 1; k <= last; k += (k == 1 && skip == 2) ? 1 : skip) {
+			float x = xb - k * perRep;
+			if (capped && x - mm2px(1.6f) < xa) break;
 			nvgFillColor(vg, k == 1 ? sfs::SCREEN_TEXT : sfs::SCREEN_DIM);
-			nvgText(vg, xb - k * perRep, fy, string::f("%d", k).c_str(), NULL);
+			nvgText(vg, x, fy, string::f("%d", k).c_str(), NULL);
 		}
-		nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-		nvgFillColor(vg, m->span == 1 ? sfs::SCREEN_TEXT : sfs::SCREEN_DIM);
-		nvgText(vg, xa, fy, string::f("%d", m->span).c_str(), NULL);
+		if (!capped) {
+			nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+			nvgFillColor(vg, m->span == 1 ? sfs::SCREEN_TEXT : sfs::SCREEN_DIM);
+			nvgText(vg, xa, fy, string::f("%d", m->span).c_str(), NULL);
+		}
 		nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
 		nvgFillColor(vg, m->frozen ? sfs::SCREEN_HOT : sfs::SCREEN_DIM);
 		nvgText(vg, xb, fy, m->frozen ? "FROZEN" : "NOW", NULL);
