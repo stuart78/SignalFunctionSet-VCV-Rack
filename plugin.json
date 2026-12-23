@@ -749,6 +749,19 @@
       ]
     },
     {
+      "slug": "Mirror",
+      "name": "Mirror",
+      "description": "Six-row attenuverter with four scaled copies per row, and dropoff and delay by row.",
+      "manualUrl": "https://signalfunctionset.com/projects/mirror/",
+      "tags": [
+        "Attenuator",
+        "Multiple",
+        "Polyphonic",
+        "Utility"
+      ],
+      "hidden": true
+    },
+    {
       "slug": "Shruti",
       "name": "Shruti",
       "description": "Shruti box: thirteen brass reeds over one octave, with a bellows pumped by the module, an LFO or the mouse. Tapping the box adds a rhythm to the drone.",

@@ -510,6 +510,8 @@ PLATES = {
     # the six outputs at the foot
     "incquencer": [(81.28, 110.49, 86.36, 16.51)],
     "incquencerout": [(10.16, 12.70, 50.8, 114.30)],
+    # the inverted pair, then the pair the right way up
+    "mirror": [(5.08, 45.72, 20.32, 81.28), (35.56, 45.72, 20.32, 81.28)],
     # the three outputs at the foot
     "shruti": [(93.98, 110.49, 43.18, 16.51)],
     "harmonium": [(119.38, 110.49, 39.37, 16.51)],
@@ -574,6 +576,7 @@ MODULES = {
     "diapason": ("Diapason", "src/diapason.cpp", "res/diapason.svg", {}),
     "incquencer": ("Incquencer", "src/incquencer.cpp", "res/incquencer.svg", {}),
     "incquencerout": ("IncquencerOut", "src/incquencerout.cpp", "res/incquencerout.svg", {"IQO_NCOL": 5, "IQO_NCH": 8}),
+    "mirror": ("Mirror", "src/mirror.cpp", "res/mirror.svg", {"MR_N": 6}),
     "shruti": ("Shruti", "src/shruti.cpp", "res/shruti.svg", {"SH_NV": 13}),
     "harmonium": ("Harmonium", "src/harmonium.cpp", "res/harmonium.svg", {}),
     "drift":   ("Drift",   "src/quadlfo.cpp", "res/drift.svg",   {}),

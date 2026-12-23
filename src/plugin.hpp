@@ -74,5 +74,6 @@ extern Model* modelWake;
 extern Model* modelDiapason;
 extern Model* modelIncquencer;
 extern Model* modelIncquencerOut;
+extern Model* modelMirror;
 extern Model* modelShruti;
 extern Model* modelHarmonium;

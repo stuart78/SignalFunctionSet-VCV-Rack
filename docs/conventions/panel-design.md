@@ -121,6 +121,17 @@ lbl->title(4.5f, 7.f, "CHIME");
 Prefer **trimpots to large pots** — they leave room for the layout to breathe,
 and the plugin's density suits them.
 
+## Marks
+
+**A bipolar knob gets a short line above it at zero**: `lbl->zeroMark(x, y, r)`,
+where `r` is the knob's radius (5.3 mm for a Rogan1P, 8.78 for a Rogan3PS, 3.0
+for a trimpot). The line fits under a label at the standard gap. It marks the
+top of the knob's travel, so it is only right for a range that is the same size
+either side of zero.
+
+Jacks normalled down a column get `lbl->chevronDown(x, y)` halfway between each
+pair.
+
 ## Plates
 
 Declared in `PLATES` in `tools/panel_reticules.py`, on the grid via `hp()`.

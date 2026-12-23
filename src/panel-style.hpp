@@ -208,6 +208,7 @@ struct PanelLabels : Widget {
 	struct Link { Vec a, b; bool onPlate; };
 	std::vector<Item> items;
 	std::vector<Link> links;
+	std::vector<std::vector<Vec>> marks;   // open lines in the label ink
 	std::shared_ptr<Font> font, bold, heavy;
 
 	void add(float x, float y, const std::string& t, Kind k = LABEL,
@@ -251,6 +252,15 @@ struct PanelLabels : Widget {
 	void divider(float x1, float y1, float x2, float y2) {
 		links.push_back({Vec(x1, y1), Vec(x2, y2), false});
 	}
+	// Zero on a bipolar knob: a short line above the top of its travel. `r` is
+	// the knob's radius. It fits under a label at the standard gap.
+	void zeroMark(float x, float y, float r) {
+		marks.push_back({Vec(x, y - r - 0.45f), Vec(x, y - r - 1.45f)});
+	}
+	// Between two jacks in a column: the lower one is normalled to the upper.
+	void chevronDown(float x, float y) {
+		marks.push_back({Vec(x - 0.95f, y - 0.45f), Vec(x, y + 0.45f), Vec(x + 0.95f, y - 0.45f)});
+	}
 	// The module name: (x, baseline). title(t) places it where every finished
 	// panel does -- set box.size first, since the margin depends on the width.
 	void title(float x, float y, const std::string& t) {
@@ -273,6 +283,18 @@ struct PanelLabels : Widget {
 			nvgLineTo(vg, mm2px(l.b.x), mm2px(l.b.y));
 			nvgStrokeColor(vg, l.onPlate ? theme().plateRule : theme().rule);
 			nvgStrokeWidth(vg, mm2px(RULE_W));
+			nvgStroke(vg);
+		}
+		for (const std::vector<Vec>& m : marks) {
+			nvgBeginPath(vg);
+			for (size_t i = 0; i < m.size(); i++) {
+				if (i) nvgLineTo(vg, mm2px(m[i].x), mm2px(m[i].y));
+				else nvgMoveTo(vg, mm2px(m[i].x), mm2px(m[i].y));
+			}
+			nvgStrokeColor(vg, theme().ink);
+			nvgStrokeWidth(vg, mm2px(0.25f));
+			nvgLineCap(vg, NVG_ROUND);
+			nvgLineJoin(vg, NVG_ROUND);
 			nvgStroke(vg);
 		}
 		for (const Item& it : items) {
