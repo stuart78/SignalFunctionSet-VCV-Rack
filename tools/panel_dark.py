@@ -104,6 +104,7 @@ DARK = {
     "incquencer": "incquencer",
     "incquencerout": "incquencerout",
     "mirror": "mirror",
+    "descant": "descant",
     "shruti": "shruti",
     "harmonium": "harmonium",
     "concrete": "concrete",

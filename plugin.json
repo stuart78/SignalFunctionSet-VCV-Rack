@@ -762,6 +762,17 @@
       "hidden": true
     },
     {
+      "slug": "Descant",
+      "name": "Descant",
+      "description": "Sequencer that writes up to three counterpoint lines against a sequence you draw or record.",
+      "manualUrl": "https://signalfunctionset.com/projects/descant/",
+      "tags": [
+        "Sequencer",
+        "Quantizer"
+      ],
+      "hidden": true
+    },
+    {
       "slug": "Shruti",
       "name": "Shruti",
       "description": "Shruti box: thirteen brass reeds over one octave, with a bellows pumped by the module, an LFO or the mouse. Tapping the box adds a rhythm to the drone.",

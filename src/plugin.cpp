@@ -73,6 +73,7 @@ void init(Plugin* p) {
 	p->addModel(modelIncquencer);
 	p->addModel(modelIncquencerOut);
 	p->addModel(modelMirror);
+	p->addModel(modelDescant);
 	p->addModel(modelShruti);
 	p->addModel(modelHarmonium);
 
