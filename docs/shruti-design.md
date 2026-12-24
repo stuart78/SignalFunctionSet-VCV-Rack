@@ -11,7 +11,7 @@ modules of their own.
 The engine is `src/shruti-engine.hpp`, free of Rack, on the reeds, air and pump in
 `src/free-reed.hpp`, which Harmonium shares. `tools/shruti-proto.cpp`
 measures it and renders listening WAVs into `renders/shruti/`. The module is
-`src/shruti.cpp` (28HP, hidden), and `tools/shruti-harness.cpp` compiles it
+`src/shruti.cpp` (28HP, released in 2.29.0), and `tools/shruti-harness.cpp` compiles it
 against libRack.
 
 ## Decisions

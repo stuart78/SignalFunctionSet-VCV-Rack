@@ -91,7 +91,7 @@ struct Churn : Module {
 		configParam(FILL_PARAM, 0.05f, 0.9f, 0.5f, "How full it is", "%", 0.f, 100.f);
 		configParam(SHAKE_PARAM, 0.f, 1.f, 0.65f, "Shake (it is pushed to and fro at the pace the liquid swings)", "%", 0.f, 100.f);
 		configButton(KICK_PARAM, "Kick");
-		configButton(RESET_PARAM, "Reset (level, still, and poured again)");
+		configButton(RESET_PARAM, "Reset (levels and stops the cube and refills it)");
 		configParam(TORQUEX_PARAM, -1.f, 1.f, 0.f, "Torque about X (tips it toward the front, or the back)", "%", 0.f, 100.f);
 		configParam(TORQUEY_PARAM, -1.f, 1.f, 0.f, "Torque about Y (spins it upright)", "%", 0.f, 100.f);
 		configParam(TORQUEZ_PARAM, -1.f, 1.f, 0.f, "Torque about Z (tips it to the left, or the right)", "%", 0.f, 100.f);

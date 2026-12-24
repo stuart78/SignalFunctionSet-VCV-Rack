@@ -1,8 +1,8 @@
 # Shiver
 
-A waterphone (26HP, hidden). The user asked for "a waterphone", with control of the
+A waterphone (26HP, released in 2.29.0). The user asked for "a waterphone", with control of the
 arrangement of the rods, the water level, the orientation of the instrument, and
-strikes with a mallet or a bow. Built 2026-12-23. Not yet listened to.
+strikes with a mallet or a bow. Built 2026-12-23.
 
 The user chose the name (2026-12-23), for the instrument's use in horror soundtracks.
 It was built as Ocean Harp, another name for a waterphone. "Waterphone" was a

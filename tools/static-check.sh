@@ -31,7 +31,9 @@ command -v cppcheck >/dev/null || {
 # warning + performance + portability matches what the Library reports; error-
 # level checks are always on. --enable=style adds several hundred "consider
 # std::any_of" notes that it does not report, so it is left off here.
-raw="$(cppcheck \
+JOBS="$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)"
+[ "$JOBS" -gt 2 ] && JOBS=$((JOBS - 2))      # leave the machine usable
+raw="$(cppcheck -j "$JOBS" \
     --enable=warning,performance,portability \
     --inline-suppr --std=c++11 --quiet \
     --suppress=missingIncludeSystem --suppress=unusedFunction \
@@ -81,10 +83,27 @@ else
     TFLAGS=(-std=c++11 -I "$ROOT/src" -I "$RACK_DIR/include" -I "$RACK_DIR/dep/include")
     [ -n "$SDKROOT_PATH" ] && TFLAGS+=(-isysroot "$SDKROOT_PATH")
 
+    # One clang-tidy per file, JOBS at a time, each writing its own output file:
+    # one after another the plugin took over ten minutes, long enough that the
+    # check was stopped before it finished.
     traw=""; broke=""
+    TOUT="$(mktemp -d)"
+    trap 'rm -rf "$TOUT"' EXIT
+    export TIDY TOUT
+    ls "$ROOT"/src/*.cpp | grep -v '/dr_flac\.cpp$' | tr '\n' '\0' \
+        | xargs -0 -n 1 -P "$JOBS" bash -c '
+            f="${!#}"
+            "$TIDY" --quiet --checks="-*,clang-analyzer-*,-clang-analyzer-optin.*" "$f" \
+                -- "${@:1:$#-1}" > "$TOUT/$(basename "$f").txt" 2>&1
+            echo "exit $?" > "$TOUT/$(basename "$f").done"' _ "${TFLAGS[@]}" || true
     for f in "$ROOT"/src/*.cpp; do
         case "$(basename "$f")" in dr_flac.cpp) continue ;; esac
-        out="$("$TIDY" --quiet --checks='-*,clang-analyzer-*,-clang-analyzer-optin.*' "$f" -- "${TFLAGS[@]}" 2>&1 || true)"
+        # No .done file means the checker never ran on it, which is not a pass.
+        if [ ! -f "$TOUT/$(basename "$f").done" ]; then
+            broke+="$(basename "$f")(not run) "
+            continue
+        fi
+        out="$(cat "$TOUT/$(basename "$f").txt")"
         # A file that would not compile was not analysed. Say so; do not count
         # its silence as a pass.
         if printf '%s' "$out" | grep -q "clang-diagnostic-error"; then

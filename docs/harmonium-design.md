@@ -9,7 +9,7 @@ The engine is `src/harmonium-engine.hpp`, free of Rack. The reeds, the air and t
 pump are `src/free-reed.hpp`, which it shares with Shruti; they are described in
 [shruti-design.md](shruti-design.md). `tools/harmonium-proto.cpp` measures the engine
 and renders listening WAVs into `renders/harmonium/`. The module is
-`src/harmonium.cpp` (32HP, hidden), and `tools/harmonium-harness.cpp` compiles it
+`src/harmonium.cpp` (32HP, released in 2.29.0), and `tools/harmonium-harness.cpp` compiles it
 against libRack.
 
 ## Decisions

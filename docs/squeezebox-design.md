@@ -8,7 +8,7 @@ The engine is `src/squeezebox-engine.hpp`, free of Rack. The reeds are
 `src/free-reed.hpp`, shared with Shruti and Harmonium and described in
 [shruti-design.md](shruti-design.md). `tools/squeezebox-proto.cpp` measures the engine
 and renders listening WAVs into `renders/squeezebox/`. The module is
-`src/squeezebox.cpp` (25HP, hidden), and `tools/squeezebox-harness.cpp` compiles it
+`src/squeezebox.cpp` (25HP, released in 2.29.0), and `tools/squeezebox-harness.cpp` compiles it
 against libRack.
 
 ## The bellows

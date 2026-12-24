@@ -1,8 +1,8 @@
 # Churn
 
 A cube of liquid as a source of modulation. The cube is turned, shaken and kicked, the
-liquid in it is simulated, and probes measure what the liquid is doing. Hidden, built
-2026-12-23.
+liquid in it is simulated, and probes measure what the liquid is doing. Built
+2026-12-23, released in 2.29.0.
 
 ## What was asked for
 

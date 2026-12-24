@@ -33,6 +33,18 @@ The same applies to "hold" and "held" used to mean contain or keep. Holding a
 key or a mouse button down is literal and fine. The website's `npm run prose`
 flags "holds".
 
+## Sequences are not "drawn"
+
+Notes and sequences are entered, edited, programmed or recorded. "Draw" is only
+for a freehand line made with the mouse, as on Trace.
+
+## Module descriptions
+
+Say what the module is, in as few words as that needs: "Physical model of an
+Indian hand harmonium." Do not list its parts or how it is played, and do not
+add an adjective that is only sometimes true ("hand-pumped", when an LFO can
+pump it).
+
 ## The other tells
 
 The website's guide (`signalfunctionset-web/CLAUDE.md`, "Write plainspoken and

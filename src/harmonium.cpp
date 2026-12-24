@@ -91,7 +91,7 @@ struct Harmonium : Module {
 		std::string getDescription() override {
 			Harmonium* m = dynamic_cast<Harmonium*>(module);
 			int i = paramId - DRONE_PARAM;
-			if (m && !m->stopToggles && m->inputs[DRONE_INPUT + i].isConnected()) return "Its jack is patched, so the gate works it";
+			if (m && !m->stopToggles && m->inputs[DRONE_INPUT + i].isConnected()) return "Its jack is patched, so the gate controls it";
 			return i < HM_ND ? "Right-click to choose its note" : "";
 		}
 	};

@@ -106,7 +106,7 @@ struct Shiver : Module {
 		configParam(TILTX_PARAM, -1.f, 1.f, 0.f, "Tilt to the right", "°", 0.f, OH_TILT * 57.29578f);
 		configParam(TILTY_PARAM, -1.f, 1.f, 0.f, "Tilt toward the front", "°", 0.f, OH_TILT * 57.29578f);
 		configParam(SWAY_PARAM, 0.f, 1.f, 0.35f, "Sway (how much the hand holding it moves by itself)", "%", 0.f, 100.f);
-		configParam(BEND_PARAM, 0.f, 1.f, 0.5f, "Bend (how far the pan and its water pull the rods' notes about)", "%", 0.f, 100.f);
+		configParam(BEND_PARAM, 0.f, 1.f, 0.5f, "Bend (how far the pan and its water shift the pitch of the rods)", "%", 0.f, 100.f);
 		configParam<RingQ>(RING_PARAM, 0.f, 1.f, 0.6f, "Ring (how long it sounds)");
 		configSwitch(MALLET_PARAM, 0.f, shiver::NMALLET - 1, 1.f, "Mallet", mallet);
 		configParam(BOW_PARAM, 0.f, 1.f, 0.35f, "Bow pressure (light is pure, heavy is rough)", "%", 0.f, 100.f);

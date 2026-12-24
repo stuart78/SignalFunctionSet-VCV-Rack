@@ -38,6 +38,10 @@ Modules grouped by function:
 - [Canopy](#canopy): Nine instruments played by drops falling through leaves
 - [Garamut](#garamut): Slit drum with two lips, struck from either side
 - [Diapason](#diapason): Pipe organ in three divisions, played in one of Cistern's rooms
+- [Shruti](#shruti): Physical model of a shruti box, an Indian drone instrument
+- [Harmonium](#harmonium): Physical model of an Indian hand harmonium
+- [Squeezebox](#squeezebox): Physical model of an accordion, a bandoneon and a concertina
+- [Shiver](#shiver): Physical model of a waterphone that is struck or bowed
 
 **Filters & Resonators**
 - [Band](#band): Harmonic bandpass bank (isolate individual harmonics)
@@ -62,6 +66,7 @@ Modules grouped by function:
 - [Canon](#canon): Four arpeggiators reading one chord progression
 - [Incquencer](#incquencer): Up to eight channels repeat short sequences and move on at different times
   - [Incquencer Out (Expander)](#incquencer-out-expander): each channel on its own row of jacks
+- [Descant](#descant): Sequencer that adds up to three counterpoint voices to a melody
 - [Wake](#wake): Four-channel sequence generator based on competing cycle racers
 - [Fugue](#fugue): 8-step harmonic deviation sequencer (3 voices)
   - [Fugue X (Expander)](#fugue-x-expander)
@@ -76,6 +81,7 @@ Modules grouped by function:
 - [Field](#field): Nineteen related random voltages from one smooth random field
 - [Flock](#flock): A murmuration as a microtonal granular voice
   - [Flock In (Expander)](#flock-in-expander): the birds sing grains of live audio
+- [Churn](#churn): Modulation source that simulates liquid in a moving cube
 
 **Envelopes**
 - [Swell](#swell): Ping-driven additive A/D envelope
@@ -86,6 +92,7 @@ Modules grouped by function:
 - [Key](#key): Quantizer that takes its key from the patch, and hands it out
 - [Shift](#shift): 4-output CV shift register with cascade chain
 - [Hocket](#hocket): Sends one line of notes or audio to eight channels in turn
+- [Mirror](#mirror): Six-channel attenuverter with four scaled outputs per input
 - [Record](#record): Auto-sampler that captures any voice to a multisampled SFZ instrument
 
 - [Other Platforms](#other-platforms)
@@ -675,6 +682,91 @@ A pipe organ in three divisions, Great, Swell and Pedal, each with its own polyp
 
 **Context menu:** outputs with ROOM off, pipe irregularity, GREAT notes below a key playing the Pedal, restore the factory pistons, case drawing.
 
+#### Shruti
+
+<img src="screenshots/Shruti.png" alt="Shruti panel" height="320"> 
+
+**[Shruti on signalfunctionset.com →](https://signalfunctionset.com/projects/shruti)**
+
+Shruti is a physical model of a shruti box, an Indian drone instrument with a bellows and brass reeds. It is 28HP.
+
+**Features:**
+- **Thirteen valves** cover one octave from ROOT and the note at the top of it. Click a valve to open it, or use its own jack, or play notes at a polyphonic V/OCT and GATE. The root, the fifth and the octave are open in a new module.
+- **Bellows.** RATE and STROKE set how often and how hard air is pumped into a reservoir, and the air leaves through the open reeds. With a small RESERVOIR the level rises and falls with every stroke, and with a large one it is nearly steady. An LFO or an envelope at PUMP replaces the internal pump, and PRESSURE adds a steady pressure.
+- **Reeds.** Each reed starts at a slightly different pressure, and its harmonics get louder as the pressure rises. REGISTER chooses the male set, the female set or both.
+- **Tapping.** A trigger at TAP taps the front board. VEL sets how hard and WHERE sets the place. The tap also compresses the air, so the drone gets louder for about a tenth of a second. The TAP output is the knock alone, and while it is patched LEFT and RIGHT do not include the knock.
+- **Mouse control.** Drag the back board to pump, drag the front board to press the air out, click it to tap, and drag anywhere else to turn the box.
+
+**Controls:** Rate, Stroke, Reservoir, Pressure, Root, Register, Detune, Tone, Air Noise, and the valves.
+**Inputs:** Pump, Tap (poly), Vel, Where, V/OCT and Gate (poly), a gate per valve, and a CV for every knob.
+**Outputs:** Tap, Left, Right.
+
+**Context menu:** release, the balance between the knock and the change in level from a tap, sets of open valves, just intonation, a second reed per note, what a valve's jack does, the range of PUMP, uneven strokes, ROOT CV.
+
+#### Harmonium
+
+<img src="screenshots/Harmonium.png" alt="Harmonium panel" height="320"> 
+
+**[Harmonium on signalfunctionset.com →](https://signalfunctionset.com/projects/harmonium)**
+
+Harmonium is a physical model of an Indian hand harmonium with 42 keys, three sets of reeds, five drones, a coupler and a tremolo. It uses the same model of reeds and air as Shruti, and it is 32HP.
+
+**Features:**
+- **BASS, MALE and FEMALE** mix the three sets of reeds, an octave apart.
+- **Five drones and a coupler** are switched by knobs on the front of the instrument. Click a knob to switch it, and right-click a drone to choose its note above ROOT. Each has a gate input. The coupler makes each key also play the one an octave below, or above from the menu.
+- **Air.** All the reeds use the same air, so the level varies more with each stroke on a chord than on a single note. When a cable at PUMP comes to rest near 0 V the air is let out, and the instrument is silent within 4 seconds.
+- **TREMOLO** is a flap turned by the air, so it runs faster as the pressure rises.
+- **Mouse control.** Click a key or drag along the keys, drag the bellows to pump, and drag anywhere else to turn the instrument.
+
+**Controls:** Rate, Reservoir, Stroke, Pressure, Bass, Male, Female, Tremolo, Speed, Detune, Tone, Root, the five drones and the coupler.
+**Inputs:** Pump, V/OCT and Gate (poly), Drone 1-5, Coupler, and a CV for every knob.
+**Outputs:** Air (the pressure in the bellows), Left, Right.
+
+**Context menu:** release, drone level, air and key noise, just intonation, the coupler's direction, what a drone's jack does, the range of PUMP, uneven strokes, ROOT CV.
+
+#### Squeezebox
+
+<img src="screenshots/Squeezebox.png" alt="Squeezebox panel" height="320"> 
+
+**[Squeezebox on signalfunctionset.com →](https://signalfunctionset.com/projects/squeezebox)**
+
+Squeezebox is a physical model of an accordion, a bandoneon and an English concertina. TYPE chooses the instrument, and each hand has its own polyphonic V/OCT and GATE. It is 25HP.
+
+**Features:**
+- **PRESSURE** sets the loudness of every note, because these instruments have no reservoir. VEL scales it for the newest note and ACCENT adds a push as each note starts.
+- **The bellows change direction** when they reach the end of their travel. The change is made between notes or as a note starts, where it is not heard, and under held notes the level dips by about 5 dB. SHAKE changes direction up to 14 times a second, and a trigger at TURN does it once.
+- **Registers.** REGISTER chooses the sets of reeds: eleven for the accordion, four for the bandoneon and three for the concertina. TREMOLO sets how fast paired reeds beat.
+- **Two hands.** A note that one hand does not have goes to the other, so one cable can play the whole instrument.
+- **BEND** lowers the pitch by up to 25 cents, with no effect from C6 up.
+- **Mouse control.** Click the keys or buttons, drag the bellows to pump them, and drag anywhere else to turn the instrument.
+
+**Controls:** Type, Register, Pressure, Accent, Shake, Tremolo, Bend, Tone, Balance.
+**Inputs:** V/OCT and Gate for the left and right hands (poly), Vel (poly), Turn, and a CV for every knob.
+**Outputs:** Turn (a trigger at each change of direction), Left, Right.
+
+**Context menu:** release, air and key noise, register, and whether the sign of the PRESSURE input sets the direction of the bellows.
+
+#### Shiver
+
+<img src="screenshots/Shiver.png" alt="Shiver panel" height="320"> 
+
+**[Shiver on signalfunctionset.com →](https://signalfunctionset.com/projects/shiver)**
+
+Shiver is a physical model of a waterphone, a steel pan with water in it and metal rods fixed round its rim. The rods are struck or bowed, and moving the water bends the notes. It is 26HP.
+
+**Features:**
+- **8 to 32 rods** on a 7, 12 or 16 inch pan, tuned by length, to a scale, to the harmonic series, or in clusters that beat. ORDER sets where each stands round the rim.
+- **STRIKE and BOW** are separate polyphonic gates. V/OCT chooses a rod by pitch and AROUND counts places round the rim. HEIGHT is the point on the rod that is played, which on a bowed rod chooses the partial that sounds.
+- **Water.** WATER sets the depth, TILT X and TILT Y tilt the pan, and SWAY tilts it slowly and irregularly. The water moves back and forth before it settles, and WATER X and WATER Y output its position as CV. BEND sets how strongly the pan and its water affect the rods.
+- **TAP** strikes the floor of the pan and **RUB** rubs it.
+- **Mouse control.** Click a rod to strike it, click the pan to tap it, or drag the pan to tilt it. Drag along the strip to bow or strike each rod in turn.
+
+**Controls:** Size, Rods, Order, Tuning, Root, Scale, Water, Tilt X, Tilt Y, Sway, Bend, Ring, Mallet, Press (bow pressure), Height, Around.
+**Inputs:** V/OCT, Strike, Bow and Vel (poly), Tap, Rub, and a CV for every control (Height and Around are poly).
+**Outputs:** Water X, Water Y, Left, Right.
+
+**Context menu:** a new order for the Scattered arrangement, ROOT CV.
+
 ### Filters & Resonators
 
 #### Band
@@ -1129,6 +1221,28 @@ Gives each of Incquencer's channels its own row of jacks: V/OCT, GATE, VEL, POS 
 
 **Outputs:** Per channel, V/OCT, Gate, Vel, Pos, Move.
 
+#### Descant
+
+<img src="screenshots/Descant.png" alt="Descant panel" height="320"> 
+
+**[Descant on signalfunctionset.com →](https://signalfunctionset.com/projects/descant)**
+
+Descant plays one sequence and generates up to three more voices from it using the rules of counterpoint. Enter the sequence in the same editor as Incquencer, or record it. Descant is 32HP.
+
+**Features:**
+- **Three voices.** Voice 1 is above the sequence, voice 2 is the bass and voice 3 is between them.
+- **RHYTHM, INDEPENDENCE and TENSION** have named settings (as written, 2 against 1, 4 against 1, tied over, mixed; follows, loosely, against, its own way; consonant, in passing, on some beats, on most beats).
+- **NEW** generates new lines by the same rules. The menu sets how much of each line it replaces and can restore the previous lines.
+- **Changes wait for the next bar or the next repeat of the phrase.** Until then the screen shows the new lines as outlines and counts down the bars.
+- **Per voice:** on or off, octave, and whether it is free, copies the sequence later and at another pitch, or copies it upside down.
+- **Recording** from V/OCT, GATE and VEL, either while REC GATE is high or for one pass from the REC button. Edits and recordings can be undone.
+
+**Controls:** New, Rhythm, Independence, Tension, Root, Scale, Rec.
+**Inputs:** Clock (one pulse per sixteenth), Bar, Reset, New, Rec Gate, V/OCT, Gate and Vel to record, and a CV for Rhythm, Independence, Tension, Root and Scale.
+**Outputs:** V/OCT, Gate and Vel for the sequence and each voice.
+
+**Context menu:** new lines, go back to the lines before NEW, how much NEW rewrites, when new lines come in, sequence length and editing, time signature, gate length, ROOT CV.
+
 #### Wake
 
 <img src="screenshots/Wake.png" alt="Wake panel" height="320"> 
@@ -1442,6 +1556,27 @@ An expander for Flock that sits immediately to its left. Patch audio in and the 
 **Inputs:** Left, Right (normalled from Left), and CV for Env, Reach and Freeze.
 **Outputs:** None; it speaks to the Flock on its right over the expander bus.
 
+#### Churn
+
+<img src="screenshots/Churn.png" alt="Churn panel" height="320"> 
+
+**[Churn on signalfunctionset.com →](https://signalfunctionset.com/projects/churn)**
+
+Churn is a modulation source that simulates water, glycerine or jelly in a cube. The cube can be turned, shaken and kicked, and probes in the liquid output its movement as CV. It is 34HP.
+
+**Features:**
+- **LIQUID** goes from water through glycerine to jelly. **SIZE** is the side of the cube, from 10 cm to 1 km, and sets how slowly everything moves. A small cube uses more CPU (about 4% of an Apple M4 core at 10 cm, 1.3% at 1 m, with water).
+- **TURN X, Y and Z** are torques. The cube continues to turn until FRICTION stops it, turns faster if INERTIA is lowered, and swings back upright by RIGHTING.
+- **SHAKE** pushes it to and fro at the rate the liquid swings, and it is up in a new module. **KICK** pushes it once.
+- **Four probes** can be dragged to any point in the cube. Each outputs speed, pressure, three directions and a gate that is high while the probe is in the liquid. The **GRID** row has the same six outputs for sixteen fixed points, as 16-channel cables.
+- Drag the cube to turn it by hand. Shift-drag turns the view.
+
+**Controls:** Liquid, Size, Fill, Shake, Kick, Reset, Turn X, Turn Y, Turn Z, Inertia, Friction, Righting, Level.
+**Inputs:** a CV for every knob, and triggers for Kick and Reset.
+**Outputs:** Speed, Press, X, Y, Z and Wet for probes A to D and for the grid.
+
+**Context menu:** put the probes back, turn the view back.
+
 ### Envelopes
 
 #### Swell
@@ -1604,6 +1739,24 @@ Sends one line of notes or audio to eight channels in turn, after the hocket, a 
 **Outputs:** CV, Gate, L and R for each of the eight channels.
 
 **Context menu:** CV follows the input while the gate is held, a new pitch under a held gate is a new note.
+
+#### Mirror
+
+<img src="screenshots/Mirror.png" alt="Mirror panel" height="320"> 
+
+**[Mirror on signalfunctionset.com →](https://signalfunctionset.com/projects/mirror)**
+
+Mirror is a six-channel attenuverter. Each input has four outputs, at -MAX, half of -MAX, half of MAX and MAX, and the text over each output shows its level. Mirror is 12HP.
+
+**Features:**
+- **MAX** sets every level and is bipolar, so turning it through zero inverts all 24 outputs.
+- **DROPOFF** is the share of the top row's level that reaches the bottom row, in equal steps between.
+- **DELAY** makes each row later than the one above, by a ratio of CLOCK, or by a time up to 10 seconds from the first row to the last.
+- An unpatched input uses the signal from the row above. Rows are polyphonic.
+
+**Controls:** Delay, Max, Dropoff.
+**Inputs:** six signals, Clock, Max CV, Dropoff CV.
+**Outputs:** 24, four per row.
 
 #### Record
 

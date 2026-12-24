@@ -1,7 +1,7 @@
 {
   "slug": "SignalFunctionSet",
   "name": "Signal Function Set",
-  "version": "2.28.1",
+  "version": "2.29.0",
   "_comment": "Build script will modify slug/name/version for dev builds to allow coexistence",
   "license": "GPL-3.0-or-later",
   "brand": "SignalFunctionSet",
@@ -751,86 +751,79 @@
     {
       "slug": "Mirror",
       "name": "Mirror",
-      "description": "Six-row attenuverter with four scaled copies per row, and dropoff and delay by row.",
+      "description": "Six-channel attenuverter with four scaled outputs per input.",
       "manualUrl": "https://signalfunctionset.com/projects/mirror/",
       "tags": [
         "Attenuator",
         "Multiple",
         "Polyphonic",
         "Utility"
-      ],
-      "hidden": true
+      ]
     },
     {
       "slug": "Descant",
       "name": "Descant",
-      "description": "Sequencer that writes up to three counterpoint lines against a sequence you draw or record.",
+      "description": "Sequencer that adds up to three counterpoint voices to a melody.",
       "manualUrl": "https://signalfunctionset.com/projects/descant/",
       "tags": [
         "Sequencer",
         "Quantizer"
-      ],
-      "hidden": true
+      ]
     },
     {
       "slug": "Shruti",
       "name": "Shruti",
-      "description": "Shruti box: thirteen brass reeds over one octave, with a bellows pumped by the module, an LFO or the mouse. Tapping the box adds a rhythm to the drone.",
+      "description": "Physical model of a shruti box, an Indian drone instrument.",
       "manualUrl": "https://signalfunctionset.com/projects/shruti/",
       "tags": [
         "Synth voice",
         "Physical modeling",
         "Polyphonic"
-      ],
-      "hidden": true
+      ]
     },
     {
       "slug": "Harmonium",
       "name": "Harmonium",
-      "description": "Indian hand harmonium: 42 keys, three sets of reeds with stops, five drones, a coupler and tremolo, blown by a bellows that the module, an LFO or the mouse can pump.",
+      "description": "Physical model of an Indian hand harmonium.",
       "manualUrl": "https://signalfunctionset.com/projects/harmonium/",
       "tags": [
         "Synth voice",
         "Physical modeling",
         "Polyphonic"
-      ],
-      "hidden": true
+      ]
     },
     {
       "slug": "Squeezebox",
       "name": "Squeezebox",
-      "description": "Accordion, bandoneon and concertina: free reeds for two hands, blown by bellows whose pressure is the loudness and which have to be turned when they run out.",
+      "description": "Physical model of an accordion, a bandoneon and a concertina.",
       "manualUrl": "https://signalfunctionset.com/projects/squeezebox/",
       "tags": [
         "Synth voice",
         "Physical modeling",
         "Polyphonic"
-      ],
-      "hidden": true
+      ]
     },
     {
       "slug": "Shiver",
       "name": "Shiver",
-      "description": "A waterphone: rods round the rim of a steel pan, struck or bowed, with water in the pan that bends the sound as it is tilted.",
+      "description": "Physical model of a waterphone that is struck or bowed.",
       "manualUrl": "https://signalfunctionset.com/projects/shiver/",
       "tags": [
         "Synth voice",
         "Physical modeling",
         "Polyphonic"
-      ],
-      "hidden": true
+      ]
     },
     {
       "slug": "Churn",
       "name": "Churn",
-      "description": "A cube of simulated water, glycerine or jelly as a modulation source: turn it with torque, shake it or kick it, and read its speed, pressure and direction at four movable probes and a 16-channel grid.",
+      "description": "Modulation source that simulates liquid in a moving cube.",
       "manualUrl": "https://signalfunctionset.com/projects/churn/",
       "tags": [
         "Low-frequency oscillator",
         "Physical modeling",
         "Polyphonic"
-      ],
-      "hidden": true
+      ]
     }
   ]
 }

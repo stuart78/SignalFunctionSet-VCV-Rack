@@ -1,6 +1,6 @@
-# Descant (working name): counterpoint from one sequence
+# Descant: counterpoint from one sequence
 
-Status, 2026-12-22: the module is built and hidden (`src/descant.cpp`, 32HP, code-drawn panel). The generator is `src/descant-engine.hpp`, free of Rack. The user has listened to the generator's renders and said the lines sound good; those were made with continuous controls, before the named settings below. The module has not been played by the user yet.
+Status, 2026-12-22: the module is built (`src/descant.cpp`, 32HP, code-drawn panel). The generator is `src/descant-engine.hpp`, free of Rack. The user has listened to the generator's renders and said the lines sound good; those were made with continuous controls, before the named settings below. Released in 2.29.0.
 
 ## What was decided
 

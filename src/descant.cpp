@@ -168,7 +168,7 @@ struct Descant : Module {
 		configSwitch(RHYTHM_PARAM, 0.f, descant::R_STOPS - 1, 1.f, "Rhythm of the voices against the sequence", {
 			"as written: the sequence's own rhythm", "2 against 1", "4 against 1: one voice runs at a time", "tied over: notes tied over the beat", "mixed: all of these"});
 		configSwitch(INDEP_PARAM, 0.f, descant::I_STOPS - 1, 2.f, "Independence", {
-			"follows: moves the same way as the sequence", "loosely: follows it about half the time", "against: moves the opposite way", "its own way: each voice has a shape of its own"});
+			"follows: moves the same way as the sequence", "loosely: follows it about half the time", "against: moves the opposite way", "its own way: moves without following the sequence"});
 		configSwitch(TENSION_PARAM, 0.f, descant::T_STOPS - 1, 1.f, "Tension", {
 			"consonant: no dissonance", "in passing: dissonance between the beats", "on some beats: dissonance on about a third of the beats, then resolved by step", "on most beats: dissonance on most beats, then resolved by step"});
 		configButton(NEW_PARAM, "New lines, by the same rules");
@@ -1134,7 +1134,7 @@ struct DescantDisplay : OpaqueWidget {
 			if (e.len) bar(t, e.len, p->steps, e.semis + 12.f * m->oct[v + 1], colour(v + 1), true);
 		}
 		arrival(vg, DC_RY, DC_RH);
-		if (q.empty()) text(vg, DC_X0 + 0.5f * DC_XW, DC_RY + 0.5f * DC_RH, "Draw a sequence on the SEQUENCE tab, or press REC to record one", sfs::SCREEN_TEXT, NVG_ALIGN_CENTER, sfs::TYPE_SCREEN);
+		if (q.empty()) text(vg, DC_X0 + 0.5f * DC_XW, DC_RY + 0.5f * DC_RH, "Edit the sequence on the SEQUENCE tab, or press REC to record one", sfs::SCREEN_TEXT, NVG_ALIGN_CENTER, sfs::TYPE_SCREEN);
 	}
 
 	void drawSequence(NVGcontext* vg) {
