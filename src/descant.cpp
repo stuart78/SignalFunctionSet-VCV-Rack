@@ -85,7 +85,7 @@ struct Descant : Module {
 	enum ParamId { RHYTHM_PARAM, INDEP_PARAM, TENSION_PARAM, NEW_PARAM, REC_PARAM, ROOT_PARAM, SCALE_PARAM, PARAMS_LEN };
 	enum InputId {
 		CLOCK_INPUT, BAR_INPUT, RESET_INPUT, NEW_INPUT, RHYTHM_INPUT, INDEP_INPUT, TENSION_INPUT,
-		ROOT_INPUT, SCALE_INPUT, REC_VOCT_INPUT, REC_GATE_INPUT, REC_VEL_INPUT, INPUTS_LEN
+		ROOT_INPUT, SCALE_INPUT, REC_VOCT_INPUT, REC_GATE_INPUT, REC_VEL_INPUT, REC_INPUT, INPUTS_LEN
 	};
 	enum OutputId { ENUMS(VOCT_OUTPUT, DC_LINES), ENUMS(GATE_OUTPUT, DC_LINES), ENUMS(VEL_OUTPUT, DC_LINES), OUTPUTS_LEN };
 	enum LightId { NEW_LIGHT, REC_LIGHT, LIGHTS_LEN };
@@ -111,7 +111,7 @@ struct Descant : Module {
 	std::atomic<uint32_t> newCount{0};
 
 	// ── running ──
-	dsp::SchmittTrigger clockTrig, barTrig, resetTrig, newTrig, newBtn, recBtn;
+	dsp::SchmittTrigger clockTrig, barTrig, resetTrig, newTrig, newBtn, recBtn, recTrig;
 	int pos = -1;                      // the step playing, -1 before the first
 	int barPos = 0;                    // steps since the bar began
 	bool barNext = false;              // a BAR came: the next clock begins one
@@ -132,14 +132,27 @@ struct Descant : Module {
 	// ── recording ──
 	enum { REC_OFF, REC_WAIT, REC_ON };
 	int rec = REC_OFF;
-	IqSeq take;
-	int recStep = -1;                  // where the note being recorded began
+	bool recByGate = false;            // it ends when the REC gate falls, not after one pass
+	IqSeq take, takeBase;              // the sequence being written over, and as it was when it last came round
+	bool recNew[IQ_MAXSTEP] = {};      // which notes of the take have been recorded
+	int recTick[IQ_MAXSTEP] = {}, recTicks = 0;
+	int recCount = 0;                  // steps gone by since it began
+	int recNotes = 0, recTotal = 0;    // notes since the sequence last came round, and in all
+	IqStep recUnder;                   // what the current step had before it was cleared
+	int recStep = -1;                  // where the note being recorded begins, -1 for none
+	bool recEarly = false;             // that step is the next one: it was played just ahead of it
+	bool recHeld = false;              // it was already sounding when recording reached it
 	float recPitch = 0.f, recVel = 80.f;
 	double recAge = 0.0;
-	bool recGate = false, recEarly = false;
-	std::atomic<bool> takeReady{false};
+	bool recGate = false;
+	bool resume = false;               // the sequence is to be heard again from the next step
+	bool soon = false;                 // the lines for what was recorded come in at the next bar
+	IqSeq ready;                       // a take on its way to becoming the sequence
+	enum { NO_TAKE, TAKE, TAKING };
+	std::atomic<int> takeState{NO_TAKE};
+	bool takeDue = false;
 	float takeWait = 0.f;
-	std::atomic<int> recSaid{0};       // for the screen: 1 nothing was recorded
+	std::atomic<int> recSaid{0};       // for the screen: notes recorded, or -1 for none
 
 	// ── handing lines over ──
 	std::atomic<DcLines*> cur{nullptr}, pend{nullptr}, fresh{nullptr};
@@ -159,7 +172,7 @@ struct Descant : Module {
 		configSwitch(TENSION_PARAM, 0.f, descant::T_STOPS - 1, 1.f, "Tension", {
 			"consonant: no dissonance", "in passing: dissonance between the beats", "on some beats: dissonance on about a third of the beats, then resolved by step", "on most beats: dissonance on most beats, then resolved by step"});
 		configButton(NEW_PARAM, "New lines, by the same rules");
-		configButton(REC_PARAM, "Record the sequence, from its next start, for one pass");
+		configButton(REC_PARAM, "Record over the sequence for one pass, from the next bar (press again to stop sooner and keep it)");
 		configSwitch(ROOT_PARAM, 0.f, 11.f, 0.f, "Root", {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"});
 		std::vector<std::string> names;
 		for (int i = 0; i < sfs::NUM_SCALES; i++) names.push_back(sfs::SCALES[i].longName);
@@ -178,6 +191,7 @@ struct Descant : Module {
 		configInput(REC_VOCT_INPUT, "1V/oct to record");
 		configInput(REC_GATE_INPUT, "Gate to record");
 		configInput(REC_VEL_INPUT, "Velocity to record (0-10 V)");
+		configInput(REC_INPUT, "Record gate (what is played is written into the sequence while this is high)");
 		for (int l = 0; l < DC_LINES; l++) {
 			std::string who = l ? string::f("Voice %d", l) : "Sequence";
 			configOutput(VOCT_OUTPUT + l, who + " 1V/oct");
@@ -204,7 +218,7 @@ struct Descant : Module {
 		for (int v = 0; v < DC_V; v++) { mode[v] = 0; on[v] = true; }
 		for (int& o : oct) o = 0;
 		meter = 2; atPhrase = true; share = 0; gateLen = sfs::PW_100; lenUnit = 0; tab = 0; centre = true;
-		rec = REC_OFF;
+		rec = REC_OFF; recStep = -1; takeDue = soon = resume = false; takeState = NO_TAKE;
 		starter();
 		restart();
 	}
@@ -287,6 +301,7 @@ struct Descant : Module {
 		if (cur.load() && f->same(*cur.load())) {         // turned away and back again: nothing is coming
 			pend = nullptr;
 			newsDone = f->news;
+			soon = false;
 			discard(f);
 		}
 		else pend = f;
@@ -301,6 +316,7 @@ struct Descant : Module {
 		pend = nullptr;
 		newsDone = p->news;
 		landed = 0.25f;
+		soon = false;
 		discard(old);
 		swapped = true;
 	}
@@ -310,7 +326,7 @@ struct Descant : Module {
 	// clocks until what is coming comes in
 	int stepsToGo() const {
 		int phrase = std::max(1, seq.len - std::max(0, pos));
-		return atPhrase ? phrase : std::min(phrase, std::max(1, barSteps() - barPos));
+		return atPhrase && !soon ? phrase : std::min(phrase, std::max(1, barSteps() - barPos));
 	}
 
 	// voice 0 every one, otherwise that one (1..3)
@@ -355,14 +371,16 @@ struct Descant : Module {
 	void playStep(bool jumped) {
 		for (int& s : sounding) if (s > 0) s--;
 		int s0 = pos;
-		if (rec == REC_OFF) {
-			const IqStep& s = seq.st[s0];
-			if (s.len) startNote(0, s.pitch, 0.01f * s.vel, std::min((int)s.len, seq.len - s0));
-			else if (jumped) {
-				int n = seq.noteAt(s0);
-				if (n >= 0) startNote(0, seq.st[n].pitch, 0.01f * seq.st[n].vel, n + seq.st[n].len - s0);
+		if (!passing()) {
+			const IqSeq& q = heard();
+			const IqStep& s = q.st[s0];
+			if (s.len) startNote(0, s.pitch, 0.01f * s.vel, std::min((int)s.len, q.len - s0));
+			else if (jumped || resume) {
+				int n = q.noteAt(s0);
+				if (n >= 0) startNote(0, q.st[n].pitch, 0.01f * q.st[n].vel, n + q.st[n].len - s0);
 				else endNote(0);
 			}
+			resume = false;
 		}
 		const DcLines* c = cur.load();
 		for (int v = 0; v < DC_V; v++) {
@@ -383,7 +401,7 @@ struct Descant : Module {
 	void advance() {
 		int len = clamp(seq.len, 1, IQ_MAXSTEP), b = barSteps();
 		bool first = pos < 0, jumped = false;
-		int next = first ? 0 : (pos + 1) % len;
+		int was = pos, next = first ? 0 : (pos + 1) % len;
 		barPos = first ? 0 : (barPos + 1) % b;
 		if (barNext) {
 			barNext = false;
@@ -399,15 +417,14 @@ struct Descant : Module {
 		else if (len % b == 0) barPos = next % b;
 		bool phrase = next == 0;
 		pos = next;
-		if (rec != REC_OFF && phrase) recordTurn();
-		if (atPhrase ? phrase : barPos == 0 || phrase) land();
+		recordStep(was);
+		if (atPhrase && !soon ? phrase : barPos == 0 || phrase) land();
 		playStep(jumped);
 	}
 	void restart() {
+		if (rec == REC_ON) closeAt(nearEnd());
 		pos = -1; barPos = 0; barNext = false; skipMeasure = true;
 		for (int l = 0; l < DC_LINES; l++) endNote(l);
-		if (rec == REC_ON) rec = REC_WAIT;
-		recStep = -1;
 	}
 	// The BAR input says how long a bar is, once it has said it twice.
 	// `late`: the clock that began this bar has been counted already.
@@ -420,27 +437,108 @@ struct Descant : Module {
 	}
 
 	// ── recording ───────────────────────────────────────────────────────
-	// REC waits for the sequence to start again, writes one pass of what comes in,
-	// and replaces the sequence with it. A note goes on the step it began nearest
-	// to, so one played just before the start belongs to the first step.
-	void recordTurn() {
-		if (rec == REC_WAIT) {
-			take.clear(); take.len = seq.len; take.reps = seq.reps;
-			rec = REC_ON;
-			recStep = recGate && recEarly ? 0 : -1;
-		}
-		else {
-			closeNote(take.len);
-			rec = REC_OFF;
-			if (take.empty()) recSaid = 1;
-			else { takeWait = 0.f; takeReady = true; }
-		}
+	// While REC is on, what comes in is written over the sequence at the step it is
+	// played on, and the steps nothing is played on are cleared. The REC gate starts and
+	// stops it at the nearest step. The button waits for a bar and records one pass, or
+	// until it is pressed again. However it ends, what was played is kept, unless
+	// nothing was.
+	//
+	// A note goes on the step it began nearest to, so one played just before a step
+	// belongs to that step.
+	bool passing() const { return rec == REC_ON || (rec == REC_WAIT && !recByGate); }      // the input is heard on the SEQ outputs
+	// the sequence, or a take that is about to become it
+	const IqSeq& heard() const { return takeState.load() != NO_TAKE ? ready : seq; }
+	bool firstHalf() const { return pos >= 0 && sinceEdge < 0.5 * period; }
+	int nearEnd() const { return firstHalf() ? pos : pos + 1; }
+
+	void openNote() {
+		recEarly = !firstHalf();
+		recStep = recEarly ? (pos + 1) % std::max(1, take.len) : pos;
+		recHeld = false;
 	}
-	int nearStep() const { return pos + (sinceEdge >= 0.5 * period ? 1 : 0); }
-	void closeNote(int end) {
+	// the note being recorded ends before step `end`
+	void closeAt(int end) {
 		if (recStep < 0) return;
-		take.put(recStep, recPitch, std::max(1, end - recStep), (int)std::round(recVel));
+		int n = recEarly ? 1 : end - recStep;
+		// one left over from before, let go in the first half of the step
+		if (!(recHeld && n <= 0)) {
+			take.put(recStep, recPitch, std::max(1, n), (int)std::round(recVel));
+			recNew[recStep] = true; recTick[recStep] = recTicks;
+			recNotes++; recTotal++;
+		}
+		recStep = -1; recEarly = recHeld = false;
+	}
+	// recording reaches step p: what was there goes, unless it was played just now
+	void cover(int p) {
+		recUnder = IqStep();
+		if (recNew[p] && recTicks - recTick[p] <= 1) return;
+		int n = take.noteAt(p);
+		if (n >= 0 && n < p) take.st[n].len = (uint8_t)(p - n);
+		recUnder = take.st[p];
+		take.st[p] = IqStep();
+		recNew[p] = false;
+	}
+	void beginRecord() {
+		take = takeBase = heard();
+		std::fill(recNew, recNew + IQ_MAXSTEP, false);
+		rec = REC_ON;
+		recCount = recNotes = recTotal = 0;
 		recStep = -1;
+		endNote(0);
+		cover(pos);
+		holdOn();
+	}
+	// a note already sounding when recording comes to this step
+	void holdOn() {
+		if (!recGate || recStep >= 0) return;
+		recStep = pos; recEarly = false;
+		recHeld = recAge >= 0.5 * period + sinceEdge;
+	}
+	void recordStep(int was) {
+		recTicks++;
+		if (rec == REC_WAIT && (recByGate || barPos == 0 || pos == 0)) { beginRecord(); return; }
+		if (rec != REC_ON) return;
+		take.len = clamp(seq.len, 1, IQ_MAXSTEP);
+		if (recStep >= 0) {
+			if (recEarly) { recEarly = false; recStep = pos; }
+			else if (pos != was + 1) closeAt(was + 1);          // the end of the sequence, or a jump
+		}
+		recCount++;
+		if (!recByGate && recCount >= take.len) {
+			if (recStep == pos) recStep = -1;               // it belongs to the next time round
+			closeAt(pos);
+			endRecord();
+			return;
+		}
+		// Under the gate, what there is so far is used each time the sequence comes round,
+		// and recording goes on. A time round with nothing played changes nothing.
+		if (recByGate && pos == 0) {
+			if (recNotes) { takeBase = take; takeDue = true; } else take = takeBase;
+			recNotes = 0;
+		}
+		cover(pos);
+		holdOn();
+	}
+	void stopRecord() {
+		if (rec == REC_ON) {
+			if (firstHalf() && recCount > 0) {                  // it ended with the step before
+				if (recStep == pos) recStep = -1;
+				closeAt(pos);
+				if (!recNew[pos]) take.st[pos] = recUnder;
+			}
+			else {
+				if (recEarly) recStep = -1;
+				closeAt(pos + 1);
+			}
+			endRecord();
+		}
+		rec = REC_OFF;
+	}
+	void endRecord() {
+		rec = REC_OFF; recStep = -1; recEarly = recHeld = false;
+		if (recNotes) { takeBase = take; takeDue = true; }
+		recSaid = recTotal ? recTotal : -1;
+		resume = true;
 	}
 	void recordIn(float dt) {
 		bool g = inputs[REC_GATE_INPUT].getVoltage() >= (recGate ? 0.1f : 1.f);
@@ -449,27 +547,31 @@ struct Descant : Module {
 			recAge = 0.0;
 			recPitch = p;
 			recVel = inputs[REC_VEL_INPUT].isConnected() ? clamp(inputs[REC_VEL_INPUT].getVoltage() * 10.f, 1.f, 100.f) : 80.f;
-			recEarly = pos < 0 || (pos == seq.len - 1 && nearStep() > pos);
-			if (rec == REC_ON) { int s = nearStep(); recStep = s < take.len ? s : -1; }
+			if (rec == REC_ON) openNote();
 		}
 		// a pitch that arrives a moment after its gate is still that note's
 		else if (g && recAge < 0.003) recPitch = p;
 		// under one long gate, a new pitch is a new note
-		else if (g && rec == REC_ON && recStep >= 0 && std::fabs(p - recPitch) > 0.4f) {
-			int s = nearStep();
-			if (s > recStep) { closeNote(s); recStep = s < take.len ? s : -1; }
+		else if (g && std::fabs(p - recPitch) > 0.4f) {
+			if (rec == REC_ON) {
+				int e = nearEnd();
+				if (recStep >= 0 && !recEarly && e > recStep) closeAt(e);
+				openNote();
+			}
 			recPitch = p; recAge = 0.0;
 		}
 		recAge += dt;
-		if (!g && recGate && rec == REC_ON) closeNote(nearStep());
+		if (!g && recGate && rec == REC_ON) closeAt(nearEnd());
 		recGate = g;
 	}
-	// the take becomes the sequence: from the screen, so that it can be undone, or
-	// from here if there is no screen
+	// The take becomes the sequence: from the screen, so that it can be undone, or
+	// from here if there is no screen.
 	bool useTake() {
-		if (!takeReady.exchange(false)) return false;
+		int want = TAKE;
+		if (!takeState.compare_exchange_strong(want, TAKING)) return false;
 		int r = seq.reps;
-		seq = take; seq.reps = r;
+		seq = ready; seq.reps = r;
+		takeState = NO_TAKE;
 		return true;
 	}
 
@@ -485,8 +587,8 @@ struct Descant : Module {
 		if (ask) newLines(ask);
 
 		if (recBtn.process(params[REC_PARAM].getValue() > 0.5f ? 10.f : 0.f, 0.1f, 1.f)) {
-			if (rec == REC_OFF) rec = REC_WAIT; else { rec = REC_OFF; recStep = -1; }
-			endNote(0);
+			if (rec == REC_OFF) { rec = REC_WAIT; recByGate = false; endNote(0); }
+			else stopRecord();
 		}
 		if (resetTrig.process(inputs[RESET_INPUT].getVoltage(), 0.1f, 1.f)) restart();
 
@@ -521,16 +623,27 @@ struct Descant : Module {
 			// the clock has stopped: nothing to wait for any more
 			running = false;
 			skipMeasure = true;
+			if (rec == REC_ON) {
+				bool again = recByGate;
+				stopRecord();
+				if (again) rec = REC_WAIT;                      // the gate is still high: from the next clock
+			}
 			land();
 			swapped = false;
 		}
+		if (recTrig.process(inputs[REC_INPUT].getVoltage(), 0.1f, 1.f)) {
+			recByGate = true;
+			if (rec != REC_ON) { rec = REC_WAIT; if (running && firstHalf()) beginRecord(); }
+		}
+		else if (recByGate && rec != REC_OFF && !recTrig.isHigh()) stopRecord();
 		recordIn(dt);
-		if (takeReady.load() && (takeWait += dt) > 0.25f) useTake();
+		if (takeDue && takeState.load() == NO_TAKE) { ready = takeBase; takeDue = false; takeWait = 0.f; soon = true; takeState = TAKE; }
+		if (takeState.load() == TAKE && (takeWait += dt) > 0.25f) useTake();
 
 		for (int l = 0; l < DC_LINES; l++) {
 			bool g = gate[l].process(dt);
 			float v = (sfs::busSnap(semiNow[l], sc) + root) / 12.f + oct[l], w = velOut[l] * 10.f;
-			if (l == 0 && rec != REC_OFF) {                 // what is being recorded is heard on its own outputs
+			if (l == 0 && passing()) {                 // what is being recorded is heard on its own outputs
 				g = recGate; v = inputs[REC_VOCT_INPUT].getVoltage(); w = recVel * 0.1f;
 			}
 			// the pitch stays where it was while nothing sounds
@@ -641,7 +754,7 @@ static const float DC_STATX = 109.4f, DC_STATW = 41.5f;
 // panel columns
 static const float DC_KY = 86.36f, DC_JY = 101.6f, DC_BY = 118.11f;
 static const float DC_KX[6] = {10.16f, 30.48f, 50.8f, 71.12f, 91.44f, 106.68f};
-static const float DC_BX[7] = {10.16f, 22.86f, 35.56f, 58.42f, 73.66f, 88.9f, 104.14f};
+static const float DC_BX[8] = {10.16f, 22.86f, 35.56f, 55.88f, 68.58f, 81.28f, 93.98f, 106.68f};
 static const float DC_OX[DC_LINES] = {121.92f, 132.08f, 142.24f, 152.4f};
 static const float DC_OY[3] = {90.17f, 104.14f, 118.11f};
 
@@ -682,6 +795,7 @@ struct DescantDisplay : OpaqueWidget {
 	bool moved = false;
 	json_t* undoJ = nullptr;
 	double saidAt = -100.0;
+	int said = 0;
 	~DescantDisplay() override { if (undoJ) json_decref(undoJ); }
 
 	float s() const { return box.size.x / DC_SW; }
@@ -874,9 +988,9 @@ struct DescantDisplay : OpaqueWidget {
 	void step() override {
 		preview.step();
 		if (Descant* m = module) {
-			if (m->takeReady.load()) { dcEdit(m, "record sequence", [=]() { m->useTake(); }); m->centre = true; }
+			if (m->takeState.load() == Descant::TAKE) { dcEdit(m, "record sequence", [=]() { m->useTake(); }); m->centre = true; }
 			if (m->centre && m->tab == 1) fit();
-			if (m->recSaid.exchange(0)) saidAt = system::getTime();
+			if (int k = m->recSaid.exchange(0)) { said = k; saidAt = system::getTime(); }
 		}
 		OpaqueWidget::step();
 	}
@@ -969,6 +1083,7 @@ struct DescantDisplay : OpaqueWidget {
 		text(vg, x + 3.4f, y + 1.45f, "NEW", sfs::SCREEN_BG);
 	}
 
+	bool recorded(int i) const { return module->rec == Descant::REC_ON && module->recNew[i]; }
 	// Every line on one pitch axis. What is coming is drawn as outlines over what is
 	// playing, which dims.
 	void drawLines(NVGcontext* vg) {
@@ -1010,7 +1125,10 @@ struct DescantDisplay : OpaqueWidget {
 			bar(t, e.len, c->steps, e.semis + 12.f * m->oct[v + 1], lit ? nvgRGB(0xFF, 0xFF, 0xFF) : nvgTransRGBAf(colour(v + 1), coming ? 0.42f : 0.95f), false);
 		}
 		for (int i = 0; i < q.len; i++) if (q.st[i].len)
-			bar(i, std::min((int)q.st[i].len, q.len - i), q.len, sfs::busSnap(q.st[i].pitch, m->sc) + 12.f * m->oct[0], nvgTransRGBAf(colour(0), coming ? 0.6f : 0.85f), false);
+			bar(i, std::min((int)q.st[i].len, q.len - i), q.len, sfs::busSnap(q.st[i].pitch, m->sc) + 12.f * m->oct[0], recorded(i) ? sfs::SCREEN_HOT : nvgTransRGBAf(colour(0), coming ? 0.6f : 0.85f), false);
+		int rs = m->recStep;
+		if (m->rec == Descant::REC_ON && rs >= 0 && rs < q.len)
+			bar(rs, std::max(1, now + 1 - rs), q.len, sfs::busSnap(m->recPitch, m->sc) + 12.f * m->oct[0], sfs::SCREEN_HOT, false);
 		if (coming) for (int v = DC_V - 1; v >= 0; v--) if (m->on[v]) for (int t = 0; t < p->steps; t++) {
 			const DcLines::Cell& e = p->at[v][t];
 			if (e.len) bar(t, e.len, p->steps, e.semis + 12.f * m->oct[v + 1], colour(v + 1), true);
@@ -1049,7 +1167,7 @@ struct DescantDisplay : OpaqueWidget {
 			if (!t.len) continue;
 			int d = iqDegree(t.pitch, m->sc);
 			float x = DC_X0 + i * sw + 0.08f, w = std::min((int)t.len, q.len - i) * sw - 0.16f;
-			NVGcolor c = i == lit ? nvgRGB(0xFF, 0xFF, 0xFF) : m->rec == Descant::REC_ON ? sfs::SCREEN_HOT : nvgTransRGBAf(sfs::SCREEN_BLUE, 0.45f + 0.0055f * t.vel);
+			NVGcolor c = i == lit ? nvgRGB(0xFF, 0xFF, 0xFF) : recorded(i) ? sfs::SCREEN_HOT : nvgTransRGBAf(sfs::SCREEN_BLUE, 0.45f + 0.0055f * t.vel);
 			if (d >= base + n) above++;
 			else if (d < base) below++;
 			else {
@@ -1060,6 +1178,13 @@ struct DescantDisplay : OpaqueWidget {
 			}
 			float vh = DC_VH * t.vel / 100.f;
 			rect(vg, x, DC_VY + DC_VH - vh, std::max(0.7f, w), vh, c);
+		}
+		int rs = m->recStep;
+		if (m->rec == Descant::REC_ON && rs >= 0 && rs < q.len) {         // the note being played in
+			int d = iqDegree(m->recPitch, m->sc);
+			float x = DC_X0 + rs * sw + 0.08f, w = std::max(1, now + 1 - rs) * sw - 0.16f, vh = DC_VH * m->recVel / 100.f;
+			if (d >= base && d < base + n) rect(vg, x, rowY(d), w, rh - 0.14f, sfs::SCREEN_HOT, 0.2f);
+			rect(vg, x, DC_VY + DC_VH - vh, w, vh, sfs::SCREEN_HOT);
 		}
 		text(vg, DC_X0 - 0.9f, DC_VY + 0.5f * DC_VH, "VEL", sfs::SCREEN_DIM, NVG_ALIGN_RIGHT);
 		if (above) text(vg, 0.5f * DC_X0 + 0.5f * DC_SW, DC_RY + 1.3f, "notes above", sfs::SCREEN_TEXT);
@@ -1100,15 +1225,24 @@ struct DescantDisplay : OpaqueWidget {
 		std::string a, b;
 		bool hot = false;
 		int bar = m->barSteps(), beat = m->beatSteps();
-		if (m->rec == Descant::REC_ON) { a = "RECORDING"; b = "UNTIL THE PHRASE ENDS"; hot = true; }
-		else if (m->rec == Descant::REC_WAIT) { a = "READY TO RECORD"; b = m->running ? "FROM THE NEXT PHRASE" : "WHEN THE CLOCK STARTS"; hot = true; }
+		if (m->rec == Descant::REC_ON) { 
+			int g = m->seq.len - m->recCount, bt = (g + beat - 1) / beat;
+			a = "RECORDING";
+			b = m->recByGate ? "WHILE REC GATE IS HIGH" : g > bar ? string::f("%d MORE BARS", (g + bar - 1) / bar) : string::f("%d MORE BEAT%s", bt, bt == 1 ? "" : "S");
+			hot = true;
+		 }
+		else if (m->rec == Descant::REC_WAIT) { a = "READY TO RECORD"; b = m->running ? m->recByGate ? "FROM THE NEXT STEP" : "FROM THE NEXT BAR" : "WHEN THE CLOCK STARTS"; hot = true; }
+		else if (system::getTime() - saidAt < 3.0) {
+			a = said > 0 ? string::f("%d NOTE%s RECORDED", said, said == 1 ? "" : "S") : "NOTHING RECORDED";
+			b = said > 0 ? "" : "NO NOTES CAME IN AT GATE";
+			hot = said < 0;
+		}
 		else if (m->running && m->coming()) {
 			int g = m->stepsToGo(), bt = (g + beat - 1) / beat;
 			a = "NEW LINES";
 			b = g > bar ? string::f("IN %d BARS", (g + bar - 1) / bar) : string::f("IN %d BEAT%s", bt, bt == 1 ? "" : "S");
 			hot = true;
 		}
-		else if (system::getTime() - saidAt < 4.0) a = "NOTHING WAS RECORDED";
 		else if (!m->running) a = "WAITING FOR A CLOCK";
 		else if (m->seq.len > bar) a = string::f("BAR %d OF %d", std::max(0, m->pos) / bar + 1, (m->seq.len + bar - 1) / bar);
 		if (hot) rect(vg, DC_STATX, DC_FY, DC_STATW, DC_FH, sfs::SCREEN_HOT, 0.6f);
@@ -1136,9 +1270,9 @@ struct DescantWidget : ModuleWidget {
 
 		static const char* const TOP[6] = {"NEW", "RHYTHM", "INDEPENDENCE", "TENSION", "ROOT", "SCALE"};
 		for (int i = 0; i < 6; i++) { lbl->link(DC_KX[i], DC_KY, DC_KX[i], DC_JY); lbl->rogan(DC_KX[i], DC_KY, TOP[i]); }
-		static const char* const FOOT[7] = {"CLOCK", "BAR", "RESET", "REC", "V/OCT", "GATE", "VEL"};
-		for (int i = 0; i < 7; i++) lbl->jack(DC_BX[i], DC_BY, FOOT[i]);
-		lbl->link(DC_BX[3], DC_BY, DC_BX[6], DC_BY);
+		static const char* const FOOT[8] = {"CLOCK", "BAR", "RESET", "REC", "REC GATE", "V/OCT", "GATE", "VEL"};
+		for (int i = 0; i < 8; i++) lbl->jack(DC_BX[i], DC_BY, FOOT[i]);
+		lbl->link(DC_BX[3], DC_BY, DC_BX[7], DC_BY);
 		lbl->divider(81.28f, 78.74f, 81.28f, 106.68f);
 		lbl->divider(5.08f, 109.22f, 111.76f, 109.22f);
 		lbl->divider(46.99f, 111.76f, 46.99f, 123.19f);
@@ -1165,9 +1299,10 @@ struct DescantWidget : ModuleWidget {
 		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(DC_BX[1], DC_BY)), module, Descant::BAR_INPUT));
 		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(DC_BX[2], DC_BY)), module, Descant::RESET_INPUT));
 		addParam(createLightParamCentered<VCVLightButton<MediumSimpleLight<RedLight>>>(mm2px(Vec(DC_BX[3], DC_BY)), module, Descant::REC_PARAM, Descant::REC_LIGHT));
-		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(DC_BX[4], DC_BY)), module, Descant::REC_VOCT_INPUT));
-		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(DC_BX[5], DC_BY)), module, Descant::REC_GATE_INPUT));
-		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(DC_BX[6], DC_BY)), module, Descant::REC_VEL_INPUT));
+		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(DC_BX[4], DC_BY)), module, Descant::REC_INPUT));
+		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(DC_BX[5], DC_BY)), module, Descant::REC_VOCT_INPUT));
+		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(DC_BX[6], DC_BY)), module, Descant::REC_GATE_INPUT));
+		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(DC_BX[7], DC_BY)), module, Descant::REC_VEL_INPUT));
 		for (int l = 0; l < DC_LINES; l++) {
 			addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(DC_OX[l], DC_OY[0])), module, Descant::VOCT_OUTPUT + l));
 			addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(DC_OX[l], DC_OY[1])), module, Descant::GATE_OUTPUT + l));

@@ -217,7 +217,54 @@ int main() {
 		}
 		Rig g; IqSeq before = g.m.seq; for (int i : {M::REC_VOCT_INPUT, M::REC_GATE_INPUT}) sfs::previewConnect(g.m.inputs[i], 1);
 		g.m.params[M::REC_PARAM].setValue(1.f); g.steps(140);
-		check(same(g.m.seq, before) && g.m.recSaid == 1, "a pass with nothing played leaves the sequence as it was, and says so");
+		check(same(g.m.seq, before) && g.m.recSaid == -1, "a pass with nothing played leaves the sequence as it was, and says so");
+	}
+	{
+		// `want` comes in all the time, with the gate `off` samples from the clock; REC gate or button from here
+		IqSeq want; iqParse(want, 64, "0/4 2/2 4/2 -/4 7/6 5/2 4/4 -/8 12/8 11/1 9/1 7/2 5/4 4/4 2/4 -/4 0/4");
+		for (int i = 0; i < 64; i++) if (want.st[i].len) want.st[i].vel = 80;
+		auto feed = [&](Rig& g, int off, bool legato) {
+			for (int i : {M::REC_VOCT_INPUT, M::REC_GATE_INPUT, M::REC_INPUT}) sfs::previewConnect(g.m.inputs[i], 1);
+			g.each = [&g, &want, off, legato](int64_t) {
+				int64_t p = g.phase - 1 - off; if (p < 0) p += 64 * (int64_t)g.per;
+				int t = (int)(p / g.per) % 64, n = want.noteAt(t), f = (int)(p % g.per);
+				g.m.inputs[M::REC_GATE_INPUT].setVoltage(n >= 0 && (legato || !(t == n + want.st[n].len - 1 && f > g.per - 60)) ? 10.f : 0.f);
+				if (n >= 0) g.m.inputs[M::REC_VOCT_INPUT].setVoltage(want.st[n].pitch / 12.f);
+			};
+		};
+		// the old sequence outside [a, b), and what was played inside it
+		auto spliced = [&](const IqSeq& old, int a, int b) {
+			IqSeq q = old; bool any = false;
+			for (int i = a; i < b; i++) { int n = q.noteAt(i); if (n >= 0 && n < i) q.st[n].len = (uint8_t)(i - n); q.st[i].len = 0; }
+			for (int i = a; i < b; i++) { int n = want.noteAt(i); if (n >= 0 && (n == i || i == a)) { q.put(i, want.st[n].pitch, std::min(n + (int)want.st[n].len, b) - i, 80); any = true; } }
+			return any ? q : old;            // nothing played, nothing changed
+		};
+		int bad = 0, runs = 0;
+		for (int a : {0, 3, 16, 30, 47}) for (int len : {1, 5, 16, 17}) for (int off : {-300, 0, 300}) for (int edge : {-400, -1, 0, 1, 400}) for (bool legato : {false, true}) {
+			Rig g; g.worker = false; feed(g, off, legato); IqSeq old = g.m.seq; int64_t s0 = (64 + a) * (int64_t)g.per + 1 + edge, s1 = s0 + len * (int64_t)g.per;
+			auto play = g.each; g.each = [&](int64_t n) { play(n); g.m.inputs[M::REC_INPUT].setVoltage(g.phase >= s0 && g.phase < s1 ? 10.f : 0.f); };
+			g.steps(64 + a + len + 14); runs++;
+			if (g.m.rec != M::REC_OFF || !same(g.m.seq, spliced(old, a, a + len))) { if (!bad++) printf("      first at a %d len %d off %d edge %d legato %d\n", a, len, off, edge, legato); }
+		}
+		check(bad == 0, string::f("the REC gate writes the steps it is high for and no others: %d of %d gates wrong", bad, runs));
+		{ Rig g; feed(g, 0, false); g.steps(20); g.m.inputs[M::REC_INPUT].setVoltage(10); g.steps(40); bool a = g.m.rec == M::REC_ON; g.steps(80); bool b = same(g.m.seq, want) && g.m.rec == M::REC_ON; IqSeq was = want; iqParse(want, 64, "7/8 5/8 4/8 2/8 0/32"); for (int i = 0; i < 64; i++) if (want.st[i].len) want.st[i].vel = 80; g.steps(130); bool c = same(g.m.seq, want); g.each = nullptr; g.m.inputs[M::REC_GATE_INPUT].setVoltage(0); g.steps(150); check(a && b && c && g.m.rec == M::REC_ON && !g.m.seq.empty(), "left high it uses what there is each time the sequence comes round, and silence wipes nothing"); want = was; }
+		{ Rig g; feed(g, 0, false); IqSeq old = g.m.seq; g.steps(3); g.m.params[M::REC_PARAM].setValue(1); g.steps(1); g.m.params[M::REC_PARAM].setValue(0); g.steps(36); g.m.params[M::REC_PARAM].setValue(1); g.run(10); g.m.params[M::REC_PARAM].setValue(0); int end = g.m.pos; g.steps(14); check(end == 40 && g.m.rec == M::REC_OFF && same(g.m.seq, spliced(old, 16, 40)) && g.m.recSaid > 0, "the button starts at the next bar, and pressed again it stops there and keeps what was played"); }
+		{ Rig g; feed(g, 0, false); sfs::previewConnect(g.m.inputs[M::RESET_INPUT], 1); auto play = g.each; g.each = [&](int64_t n) { play(n); int64_t f = g.phase % (32 * g.per); g.m.inputs[M::RESET_INPUT].setVoltage(f > 32 * g.per - 100 ? 10 : 0); }; g.m.params[M::REC_PARAM].setValue(1); g.steps(150); check(g.m.rec == M::REC_OFF && g.m.recSaid > 0 && g.m.seq.st[8].len == 1 && g.m.seq.st[8].pitch == 11, "a RESET every two bars does not stop a pass from finishing"); }
+		{ Rig g; feed(g, 0, true); g.each = [&](int64_t) { g.m.inputs[M::REC_GATE_INPUT].setVoltage(10); g.m.inputs[M::REC_VOCT_INPUT].setVoltage((g.phase - 1) / g.per / 4 % 5 / 12.f); }; g.m.params[M::REC_PARAM].setValue(1); g.steps(140); int n = 0; for (int i = 0; i < 64; i++) n += g.m.seq.st[i].len == 4; check(n == 16, string::f("a gate that never falls still gives a note for each new pitch (%d of 16)", n)); }
+		{ Rig g; feed(g, 0, false); g.m.params[M::REC_PARAM].setValue(1); g.steps(40); g.run((int)(SR * 1.5f), false); g.steps(1); bool a = g.m.rec == M::REC_OFF && g.m.seq.st[8].len == 0 && g.m.seq.st[6].pitch == 4; Rig h; feed(h, 0, false); h.m.inputs[M::REC_INPUT].setVoltage(10); h.run(9000, false); bool b = h.m.rec == M::REC_WAIT; h.steps(4); check(a && b && h.m.rec == M::REC_ON, "a clock that stops ends the pass and keeps it, and the gate waits for one that has not started"); }
+		{ // SEQ out: the input while recording, the new sequence from the very next step; the voices written for it at the next bar
+			Rig g; feed(g, 0, false); g.m.params[M::REC_PARAM].setValue(1); g.steps(65); g.clear(); const DcLines* was = g.m.cur.load(); bool wait = g.m.soon; g.steps(15); bool held = g.m.cur.load() == was; g.steps(2); bool in = g.m.cur.load() != was && !g.m.soon;
+			std::vector<On> heard = g.on[0]; bool ok = heard.size() >= 3 && std::fabs(heard[0].v - 2 / 12.f) < 1e-4f && heard[0].step == 68 && heard[1].step == 70; check(ok, "SEQ plays what was recorded straight after the pass"); check(wait && held && in, "and the voices written for it come in at the next bar"); }
+		{ // through the screen, with an engine and a history
+			contextSet(new Context); APP->engine = new engine::Engine; APP->history = new history::State; plugin::Plugin* pg = new plugin::Plugin; pg->slug = "SignalFunctionSet"; pg->version = "2"; pg->addModel(modelDescant); plugin::plugins.push_back(pg);
+			M* q = dynamic_cast<M*>(modelDescant->createModule()); APP->engine->addModule(q); q->stopWorker(); { DescantDisplay d; d.module = q; d.box.size = mm2px(Vec(DC_SW, DC_SH));
+			for (int i : {M::CLOCK_INPUT, M::REC_VOCT_INPUT, M::REC_GATE_INPUT}) sfs::previewConnect(q->inputs[i], 1);
+			Module::ProcessArgs a; a.sampleRate = SR; a.sampleTime = 1 / SR; IqSeq old = q->seq; for (int i = 0; i < 64; i++) q->process(a); q->params[M::REC_PARAM].setValue(1);
+			for (int64_t k = 0; k < 70 * 1200; k++) { int t = (int)(k / 1200) % 64, n = want.noteAt(t); q->inputs[M::CLOCK_INPUT].setVoltage(k % 1200 < 48 ? 10 : 0); q->inputs[M::REC_GATE_INPUT].setVoltage(n >= 0 && !(t == n + want.st[n].len - 1 && k % 1200 > 1140) ? 10 : 0); if (n >= 0) q->inputs[M::REC_VOCT_INPUT].setVoltage(want.st[n].pitch / 12.f); q->process(a); if (k % 800 == 0) d.step(); }
+			bool in = same(q->seq, want), one = d.said == 14; APP->history->undo(); check(in && one && same(q->seq, old), string::f("through the screen it is the same, it says %d notes, and it can be undone", d.said)); }
+			APP->engine->removeModule(q); delete q; contextSet(NULL); }
+		{ bool ok = true; uint32_t r = 7; Rig g; feed(g, 0, false); g.m.inputs[M::REC_GATE_INPUT].channels = 1; sfs::previewConnect(g.m.inputs[M::RESET_INPUT], 1); g.each = nullptr; for (int i = 0; i < 6000; i++) { r = descant::mix(r + i); switch (r % 9) { case 0: case 1: case 2: g.m.inputs[M::REC_GATE_INPUT].setVoltage(r >> 8 & 1 ? 10 : 0); break; case 3: case 4: g.m.inputs[M::REC_VOCT_INPUT].setVoltage((r >> 8 & 63) / 12.f - 2); break; case 5: g.m.inputs[M::REC_INPUT].setVoltage(r >> 8 & 1 ? 10 : 0); break; case 6: g.m.params[M::REC_PARAM].setValue(r >> 8 & 1); break; case 7: if (!(r >> 8 & 7)) g.m.seq.setLen(1 + (r >> 12) % 160); break; case 8: g.m.inputs[M::RESET_INPUT].setVoltage(!(r >> 8 & 7) ? 10 : 0); break; }
+			g.run(100 + (r >> 16) % 900); for (int k = 0; k < g.m.seq.len; k++) if (g.m.seq.st[k].len) for (int q = k + 1; q < std::min(160, k + g.m.seq.st[k].len); q++) ok &= !g.m.seq.st[q].len; ok &= g.m.recStep < IQ_MAXSTEP; } check(ok, "everything thrown about for a minute: no note ever overlaps another"); }
 	}
 	printf("saving\n");
 	{
