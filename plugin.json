@@ -795,6 +795,42 @@
         "Polyphonic"
       ],
       "hidden": true
+    },
+    {
+      "slug": "Squeezebox",
+      "name": "Squeezebox",
+      "description": "Accordion, bandoneon and concertina: free reeds for two hands, blown by bellows whose pressure is the loudness and which have to be turned when they run out.",
+      "manualUrl": "https://signalfunctionset.com/projects/squeezebox/",
+      "tags": [
+        "Synth voice",
+        "Physical modeling",
+        "Polyphonic"
+      ],
+      "hidden": true
+    },
+    {
+      "slug": "Shiver",
+      "name": "Shiver",
+      "description": "A waterphone: rods round the rim of a steel pan, struck or bowed, with water in the pan that bends the sound as it is tilted.",
+      "manualUrl": "https://signalfunctionset.com/projects/shiver/",
+      "tags": [
+        "Synth voice",
+        "Physical modeling",
+        "Polyphonic"
+      ],
+      "hidden": true
+    },
+    {
+      "slug": "Churn",
+      "name": "Churn",
+      "description": "A cube of simulated water, glycerine or jelly as a modulation source: turn it with torque, shake it or kick it, and read its speed, pressure and direction at four movable probes and a 16-channel grid.",
+      "manualUrl": "https://signalfunctionset.com/projects/churn/",
+      "tags": [
+        "Low-frequency oscillator",
+        "Physical modeling",
+        "Polyphonic"
+      ],
+      "hidden": true
     }
   ]
 }

@@ -57,7 +57,7 @@ int main(int argc, char** argv) {
 	glGenRenderbuffers(1, &dep); glBindRenderbuffer(GL_RENDERBUFFER, dep); glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, W, H);
 	glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, dep);
 	glViewport(0, 0, W, H); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
-	nvgBeginFrame(gVg, W / scale, H / scale, scale);
+	nvgBeginFrame(gVg, W, H, 1.f); nvgScale(gVg, scale, scale);      // as Rack does it, so a widget can read its own zoom
 	widget::Widget::DrawArgs a; a.vg = gVg; a.clipBox = mw->box.zeroPos().grow(Vec(50, 50)); a.fb = NULL;
 	mw->widget::Widget::draw(a);      // ModuleWidget::draw asks the scene for things there are none of
 	mw->widget::Widget::drawLayer(a, 1);

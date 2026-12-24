@@ -76,6 +76,9 @@ void init(Plugin* p) {
 	p->addModel(modelDescant);
 	p->addModel(modelShruti);
 	p->addModel(modelHarmonium);
+	p->addModel(modelSqueezebox);
+	p->addModel(modelShiver);
+	p->addModel(modelChurn);
 
 	// Add modules here
 	// p->addModel(modelMyModule);

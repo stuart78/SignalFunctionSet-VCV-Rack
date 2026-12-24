@@ -1,6 +1,6 @@
 // =============================================================================
-// Free reeds and the air that blows them, shared by Shruti and Harmonium. Free
-// of Rack.
+// Free reeds and the air that blows them, shared by Shruti, Harmonium and
+// Squeezebox (which uses the reeds but not the pump). Free of Rack.
 //
 // A brass tongue swings through a slot in its frame and uncovers it twice a
 // cycle; what is heard is the change in the air flow through that slot. The air
@@ -114,6 +114,7 @@ struct Reed {
 	int mip = 0;
 	float thr = P_ON, vary = 0.f, gain = 1.f, panL = 0.7f, panR = 0.7f;
 	float sel = 0.f;            // whether the register uses it, 0 .. 1
+	float quick = 1.f;          // how fast it speaks, against a brass harmonium reed
 	bool live = false;
 
 	bool silent(float vo) {                 // closed and rung out: it needs no running
@@ -142,7 +143,7 @@ struct Reed {
 			}
 			float S = 1.f - 0.75f * std::exp(-(pe - 0.6f * thr) / 0.24f);
 			S = clampf(S - 0.12f * std::max(0.f, pe - 1.1f), 0.05f, 1.f); S *= S;
-			float G = f0 / 7.f * clampf((pe - 0.6f * thr) / 0.5f, 0.1f, 1.6f);
+			float G = quick * f0 / 7.f * clampf((pe - 0.6f * thr) / 0.5f, 0.1f, 1.6f);
 			E = S / (1.f + (S / std::max(1e-6f, E) - 1.f) * std::exp(-2.f * G * dt));
 		} else {
 			E *= std::exp(-2.f * dt * f0 / 10.f);

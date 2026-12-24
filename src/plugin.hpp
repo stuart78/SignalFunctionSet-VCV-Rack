@@ -78,3 +78,6 @@ extern Model* modelMirror;
 extern Model* modelDescant;
 extern Model* modelShruti;
 extern Model* modelHarmonium;
+extern Model* modelSqueezebox;
+extern Model* modelShiver;
+extern Model* modelChurn;
