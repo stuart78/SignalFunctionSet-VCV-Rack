@@ -81,3 +81,4 @@ extern Model* modelHarmonium;
 extern Model* modelSqueezebox;
 extern Model* modelShiver;
 extern Model* modelChurn;
+extern Model* modelStagger;

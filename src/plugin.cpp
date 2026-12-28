@@ -79,6 +79,7 @@ void init(Plugin* p) {
 	p->addModel(modelSqueezebox);
 	p->addModel(modelShiver);
 	p->addModel(modelChurn);
+	p->addModel(modelStagger);
 
 	// Add modules here
 	// p->addModel(modelMyModule);

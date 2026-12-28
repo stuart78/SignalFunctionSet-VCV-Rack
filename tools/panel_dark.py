@@ -97,6 +97,7 @@ DARK = {
     "hocket": "hocket",
     "pole": "pole",
     "stray": "stray",
+    "stagger": "stagger",
     "garamut": "garamut",
     "battery": "battery",
     "wake": "wake",

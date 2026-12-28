@@ -824,6 +824,18 @@
         "Physical modeling",
         "Polyphonic"
       ]
+    },
+    {
+      "slug": "Stagger",
+      "name": "Stagger",
+      "description": "Delay with separate time and feedback for each harmonic.",
+      "manualUrl": "https://signalfunctionset.com/projects/stagger/",
+      "hidden": true,
+      "tags": [
+        "Delay",
+        "Effect",
+        "Polyphonic"
+      ]
     }
   ]
 }

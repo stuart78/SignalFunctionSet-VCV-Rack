@@ -501,6 +501,8 @@ PLATES = {
     # the two outputs at the foot
     "pole": [(62.23, 110.49, 34.29, 16.51)],
     "stray": [(35.56, 110.49, 40.64, 16.51)],
+    # the three outputs at the foot
+    "stagger": [(59.69, 110.49, 36.83, 16.51)],
     "garamut": [(62.23, 110.49, 34.29, 16.51)],
     # EOC and the output grid
     "battery": [(104.14, 80.01, 63.5, 46.99)],
@@ -574,6 +576,7 @@ MODULES = {
     "canopy":  ("Canopy",  "src/canopy.cpp",  "res/canopy.svg",  {}),
     "pole":    ("Pole",    "src/pole.cpp",    "res/pole.svg",    {}),
     "stray":   ("Stray",   "src/stray.cpp",   "res/stray.svg",   {}),
+    "stagger": ("Stagger", "src/stagger.cpp", "res/stagger.svg", {}),
     "garamut": ("Garamut", "src/garamut.cpp", "res/garamut.svg", {}),
     "battery": ("Battery", "src/battery.cpp", "res/battery.svg", {}),
     "wake": ("Wake", "src/wake.cpp", "res/wake.svg", {}),
