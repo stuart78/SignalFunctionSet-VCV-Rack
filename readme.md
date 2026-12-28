@@ -597,6 +597,7 @@ Strata plays what WaveStack builds. WaveStack writes the table's shape into the 
 **Features:**
 - **X, Y and Z place the point.** Knobs span the table, and the CVs add 1 V per cell, so a sequencer can step cell by cell. Each axis clamps or wraps at its edge (menu). X, Y and Z outputs report where each voice is reading.
 - **Polyphonic.** Sixteen voices, each with its own V/OCT, FM, X, Y and Z, so a chord can spread across the table.
+- **LFO mode.** A switch changes FREQ's range to 0.031 to 128 Hz, with 0 V at 2 Hz, for using a table as a modulation source.
 - **Waypoints.** Click frames on the screen to lay up to sixteen; CLOCK steps through them and GLIDE travels between them. Glide is rate-based by default, so a long move takes longer than a short one, and the path runs straight through the volume or along the grid.
 - **Shape what is read.** WARP bends the cycle's phase, FOLD folds it, TILT darkens or brightens it, and SYNC runs it 1x to 8x against the pitch, with a HARD sync input.
 - **Corrupt the read.** RATE reads more or less than one frame per cycle and START offsets where the read begins, so a cycle stops lining up with a frame. CRUSH reduces the bit depth, and SHUFFLE cuts the cycle into 2 to 64 pieces and reorders them.
@@ -604,7 +605,7 @@ Strata plays what WaveStack builds. WaveStack writes the table's shape into the 
 - **Two listeners in the cube.** The L and R outputs hear every voice from two points you drag inside the volume, louder the nearer a voice reads. ROT X, Y and Z turn the pair around the cube's centre.
 - **Factory tables** in 1D, 2D and 3D, and any table can have layers added on top of it.
 
-**Controls:** Freq, FM, X, Y, Z, Glide, Warp, Fold, Tilt, Sync, Rate, Start, Crush, Shuffle, Rot X, Rot Y, Rot Z.
+**Controls:** Freq, VCO/LFO, FM, X, Y, Z, Glide, Warp, Fold, Tilt, Sync, Rate, Start, Crush, Shuffle, Rot X, Rot Y, Rot Z.
 **Inputs:** V/OCT, FM, X, Y, Z (all poly), Hard sync (poly), Clock, Reset, and a CV for every other control.
 **Outputs:** Out (poly), X, Y, Z (poly), Step, L, R.
 

@@ -63,6 +63,23 @@ polyphonic: each channel is a voice.
 rather than stalling it. The knob sets the depth, and the FM input is
 polyphonic.
 
+### LFO mode
+
+The **VCO / LFO** switch under FREQ changes the range. In the LFO position 0 V
+is 2 Hz, and FREQ runs from 0.031 Hz (one cycle in 32 seconds) to 128 Hz.
+V/OCT is still one volt an octave, so it can go slower or faster than the knob,
+and it is still polyphonic.
+
+OUT is the same ±5 V. The DC filter and the anti-aliasing filters that an audio
+oscillator needs are bypassed, so a slow wave keeps its exact shape and a step
+moves in one or two samples. All of the shape controls work. TILT to the left
+smooths the wave, and a trigger at HARD restarts the cycle, which is how to
+line an LFO up with a clock. L and R are quieter than OUT, because each voice's
+level depends on its distance from the listeners; use OUT for modulation.
+
+Below 12 Hz a dot on the screen's waveform shows where each voice is in its
+cycle.
+
 ### X, Y and Z
 
 The knobs span the table. The CVs add **1 V per cell**, so a sequencer stepping

@@ -290,3 +290,11 @@ both stay (decided 2026-10-02). Strata reuses Wave's band-limited mipmap code.
 - **Brightness follows the voice's height.** Brightness is full on the layer the first voice is in and fades over one layer gap either side (smoothstep). A voice gliding between two layers moves the brightness across rather than switching it. Dimmer layers are drawn first, so the bright one sits on top from any angle.
 - **The box fills the pane.** The pane is about twice as wide as it is tall, so the columns are drawn wider (`StrataView::kx`, at most 3x) until the box, seen from the default angle, has the pane's proportions. This is display only: the listeners and the mix use the same world coordinates as before. It is solved for the default angle rather than the current one, so orbiting does not reshape the table.
 - **The axes are labelled.** X, Y and Z, as the knobs are named, each with its first and last cell numbered. Each label goes on whichever of its four box edges lies furthest out on screen, so it moves to another edge as the view turns.
+
+## Sixth round (2026-12-26): LFO mode
+
+- **A switch under FREQ**, requested by a user. 0 V is 2 Hz, and FREQ covers six octaves either side (0.031 to 128 Hz). V/OCT stays one volt an octave.
+- **The audio-only stages are bypassed.** The 2 Hz DC blocker would flatten a slow wave, and the BLEP corrections and the 4x filters ring for a few samples either side of a step. At 0.1 Hz the output is within 0.005 V of the frame all the way round.
+- **TILT is scaled to the rate.** Every harmonic fits under Nyquist at these rates, so to the left it counts mip levels down from the full frame, and to the right the shelf's corner is as far above the rate as 1500 Hz is above C4.
+- **A dot on the waveform** shows each voice's place in its cycle below 12 Hz.
+- The VCO is bit-identical to before in all 12 of `tools/strata-bench.cpp`'s renders.

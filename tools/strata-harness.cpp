@@ -63,7 +63,7 @@ int main() {
 	rack::random::init();
 	contextSet(new Context);
 	APP->engine = new engine::Engine;
-	tmpDir = "/private/tmp/claude-501/-Users-sfs-code-SignalFunctionSet/55c78911-a901-4502-b51d-8423a7d5809a/scratchpad/strata-files";
+	tmpDir = std::string(getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp") + "/strata-files";
 	system::createDirectories(tmpDir);
 
 	printf("== wt3d reference files (WaveStack docs/wt3d, written independently) ==\n");
@@ -365,6 +365,82 @@ int main() {
 			printf("  info  at %4.0f Hz: SHUFFLE 60%% %.1f dB   SHUFFLE 100%% %.1f dB   CRUSH 50%% %.1f dB   CRUSH 100%% %.1f dB\n", f, a, b, c, d);
 		}
 		check(sw < -45, string::f("SHUFFLE's cuts stay under -45 dB from 110 to 1760 Hz: worst %.1f dB", sw));
+	}
+
+	printf("== LFO mode ==\n");
+	{
+		// one sine frame, one naive square, one ramp
+		std::vector<float> t(3 * 2048);
+		for (int i = 0; i < 2048; i++) { t[i] = std::sin(2.f * (float)M_PI * i / 2048); t[2048 + i] = i < 1024 ? 1.f : -1.f; t[4096 + i] = 2.f * i / 2048 - 1.f; }
+		writeWav(tmpDir + "/lfo.wav", t, 2048, 2048, 3, 1, 1);
+		const int O = Strata::OUT_OUTPUT;
+		auto make = [&](Run& r, float col, bool lfo) {
+			r.m.conform.normalize = false; r.load({tmpDir + "/lfo.wav"});
+			r.m.params[Strata::X_PARAM].setValue(col / 2.f); r.m.params[Strata::Y_PARAM].setValue(0.f); r.m.params[Strata::Z_PARAM].setValue(0.f);
+			r.m.params[Strata::LFO_PARAM].setValue(lfo ? 1.f : 0.f); r.tick(); r.m.voice[0].phase = 0.0;
+		};
+		auto cycles = [&](Run& r, float sec) { double n = 0, last = r.m.voice[0].phase; for (int i = 0; i < (int)(sec * SR); i++) { r.tick(); double p = r.m.voice[0].phase; n += p - last + (p < last ? 1.0 : 0.0); last = p; } return n / sec; };
+		Run a; make(a, 0, true);
+		check(a.m.params[Strata::LFO_PARAM].getValue() == 1.f && Strata().params[Strata::LFO_PARAM].getValue() == 0.f, "a new Strata, and a patch from before the switch, is a VCO");
+		double f0 = cycles(a, 2.f);
+		a.m.inputs[Strata::VOCT_INPUT].channels = 1; a.m.inputs[Strata::VOCT_INPUT].setVoltage(1.f); double f1 = cycles(a, 2.f);
+		a.m.inputs[Strata::VOCT_INPUT].setVoltage(0.f); a.m.params[Strata::FREQ_PARAM].setValue(4.f); double hi = cycles(a, 1.f);
+		a.m.params[Strata::FREQ_PARAM].setValue(-4.f); double lo = cycles(a, 2.f);
+		check(std::fabs(f0 - 2) < 0.002 && std::fabs(f1 - 4) < 0.004 && std::fabs(hi - 128) < 0.2 && std::fabs(lo - 0.03125) < 0.0001,
+		      string::f("0 V %.3f Hz, 1 V %.3f Hz, FREQ right %.2f Hz, left %.5f Hz (want 2, 4, 128, 0.03125)", f0, f1, hi, lo));
+		ParamQuantity* q = a.m.paramQuantities[Strata::FREQ_PARAM];
+		float dl = q->getDisplayValue(); q->setDisplayValue(1.f); double typed = cycles(a, 2.f);
+		a.m.params[Strata::LFO_PARAM].setValue(0.f); a.m.params[Strata::FREQ_PARAM].setValue(0.f); float dv = q->getDisplayValue();
+		check(std::fabs(dl - 0.03125f) < 1e-4f && std::fabs(typed - 1.0) < 0.002 && std::fabs(dv - 261.6256f) < 0.01f, string::f("FREQ reads %.5f Hz, 1 Hz typed in runs at %.4f, and as a VCO it reads %.2f Hz", dl, typed, dv));
+
+		// every sample against the frame itself, at a cycle of ten seconds
+		for (int col = 0; col < 3; col++) {
+			Run r; make(r, col, true);
+			r.m.params[Strata::FREQ_PARAM].setValue(std::log2(0.1f / 2.f) / 1.5f);
+			float worst = 0.f, pk = 0.f;
+			for (int i = 0; i < (int)(10 * SR); i++) {
+				r.tick();
+				float p = (float)r.m.voice[0].phase, v = r.m.outputs[O].getVoltage(0);
+				pk = std::max(pk, std::fabs(v));
+				if (p < 0.002f || p > 0.998f || std::fabs(p - 0.5f) < 0.002f) continue;      // the steps themselves
+				float want = col == 0 ? 5.f * std::sin(2.f * (float)M_PI * p) : col == 1 ? (p < 0.5f ? 5.f : -5.f) : 5.f * (2.f * p - 1.f);
+				worst = std::max(worst, std::fabs(v - want));
+			}
+			check(worst < 0.03f && pk < 5.03f, string::f("%s at 0.1 Hz: within %.4f V of the frame all the way round, peak %.3f V", col == 0 ? "sine" : col == 1 ? "square" : "ramp", worst, pk));
+		}
+		{
+			Run r; make(r, 2, true); r.run(0.2f);
+			r.m.inputs[Strata::HARD_INPUT].channels = 1; r.m.inputs[Strata::HARD_INPUT].setVoltage(0.f); r.tick();
+			float before = r.m.outputs[O].getVoltage(0);
+			r.m.inputs[Strata::HARD_INPUT].setVoltage(10.f); r.tick();
+			float at = r.m.outputs[O].getVoltage(0); r.tick(); float next = r.m.outputs[O].getVoltage(0);
+			check(before > -3.5f && at < -4.98f && next < -4.98f, string::f("HARD restarts the cycle in one sample: %.2f V, then %.3f, %.3f V", before, at, next));
+		}
+		{
+			// the biggest step in the square, TILT centre and left; TILT must smooth it
+			auto step = [&](float tilt) { Run r; make(r, 1, true); r.m.params[Strata::TILT_PARAM].setValue(tilt); float last = 0.f, d = 0.f; r.run(0.6f); last = r.m.outputs[O].getVoltage(0); for (int i = 0; i < (int)SR; i++) { r.tick(); float v = r.m.outputs[O].getVoltage(0); d = std::max(d, std::fabs(v - last)); last = v; } return d; };
+			float c = step(0.f), l = step(-1.f);
+			check(c > 0.4f && l < c * 0.05f, string::f("TILT left smooths a square: steepest move %.3f V a sample, from %.3f", l, c));
+		}
+		{
+			// every control swept at LFO rates and on audio-rate V/OCT: finite, bounded
+			Run r; r.m.params[Strata::LFO_PARAM].setValue(1.f); float pk = 0.f; bool ok = true;
+			for (int i = 0; i < (int)(6 * SR); i++) {
+				if (i % 480 == 0) for (int p : {Strata::FREQ_PARAM, Strata::X_PARAM, Strata::Y_PARAM, Strata::Z_PARAM, Strata::WARP_PARAM, Strata::FOLD_PARAM, Strata::TILT_PARAM, Strata::SYNC_PARAM, Strata::RATE_PARAM, Strata::START_PARAM, Strata::CRUSH_PARAM, Strata::SHUFFLE_PARAM}) {
+					ParamQuantity* pq = r.m.paramQuantities[p]; pq->setValue(pq->getMinValue() + rack::random::uniform() * (pq->getMaxValue() - pq->getMinValue()));
+				}
+				r.tick(); float v = r.m.outputs[O].getVoltage(0); if (!std::isfinite(v)) ok = false; pk = std::max(pk, std::fabs(v));
+			}
+			check(ok && pk < 40.f, string::f("every control jumped about for 6 s: finite, peak %.1f V", pk));
+		}
+		{
+			// there and back: the VCO after a spell as an LFO is the VCO it was
+			Run r, s; make(r, 2, false); make(s, 2, false);
+			r.m.params[Strata::LFO_PARAM].setValue(1.f); r.run(1.f); r.m.params[Strata::LFO_PARAM].setValue(0.f); r.tick(); s.tick();
+			r.run(2.f); s.run(2.f); r.m.voice[0].phase = s.m.voice[0].phase = 0.0; r.run(0.1f); s.run(0.1f);
+			float worst = 0.f; for (int i = 0; i < 4800; i++) { r.tick(); s.tick(); worst = std::max(worst, std::fabs(r.m.outputs[O].getVoltage(0) - s.m.outputs[O].getVoltage(0))); }
+			check(worst < 1e-3f, string::f("switched to LFO and back, the VCO is unchanged: %.6f V apart", worst));
+		}
 	}
 
 	printf("== cost: 16 voices between grid points, percent of one core ==\n");

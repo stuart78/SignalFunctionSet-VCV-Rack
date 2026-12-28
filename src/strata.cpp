@@ -424,12 +424,23 @@ struct StrataCellQ : ParamQuantity {
 	std::string getDisplayValueString() override;
 };
 
+// FREQ reads in Hz over the range the VCO/LFO switch selects.
+struct StrataFreqQ : ParamQuantity {
+	void range();
+	float getDisplayValue() override { range(); return ParamQuantity::getDisplayValue(); }
+	void setDisplayValue(float v) override { range(); ParamQuantity::setDisplayValue(v); }
+};
+// LFO mode: 0 V is 2 Hz, Rack's convention for LFOs, and FREQ covers six octaves
+// either side of it (32 s a cycle to 128 Hz). V/OCT stays one volt an octave.
+static const float ST_LFO_HZ = 2.f, ST_LFO_KNOB = 1.5f;
+
 struct Strata : Module {
 	enum ParamId {
 		FREQ_PARAM, FM_PARAM, X_PARAM, Y_PARAM, Z_PARAM, GLIDE_PARAM,
 		WARP_PARAM, FOLD_PARAM, TILT_PARAM, SYNC_PARAM,
 		RATE_PARAM, START_PARAM, ROTX_PARAM, ROTY_PARAM, ROTZ_PARAM,
 		CRUSH_PARAM, SHUFFLE_PARAM,
+		LFO_PARAM,
 		PARAMS_LEN
 	};
 	enum InputId {
@@ -495,10 +506,12 @@ struct Strata : Module {
 		sfs::Memo mMip, mShuf;                        // the two log2s a sample, which move only with the pitch
 		dsp::SchmittTrigger hard;
 		StrataBl bl;                                  // band-limits sync's restart and warp's corners
+		float hz = 0.f;                           // its frequency, for the screen
 		float px = 0.f, py = 0.f, pz = 0.f;       // where it read, for the outputs and the screen
 		float gL = 0.f, gR = 0.f;                     // its level at each listener, slewed
 	};
 	Voice voice[ST_POLY];
+	bool lfoWas = false;                          // the range in force last sample
 	int nVoices = 1;
 	// The listeners: two points in the cube (world units, see ST_CUBE_*) that
 	// the stereo mix is heard from. A voice is as loud at each as its distance
@@ -558,7 +571,9 @@ struct Strata : Module {
 
 	Strata() {
 		config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
-		configParam(FREQ_PARAM, -4.f, 4.f, 0.f, "Frequency", " Hz", 2.f, dsp::FREQ_C4);
+		configParam<StrataFreqQ>(FREQ_PARAM, -4.f, 4.f, 0.f, "Frequency", " Hz", 2.f, dsp::FREQ_C4);
+		configSwitch(LFO_PARAM, 0.f, 1.f, 0.f, "Range", {"VCO (0 V is C4)", "LFO (0 V is 2 Hz)"});
+		paramQuantities[LFO_PARAM]->randomizeEnabled = false;
 		configParam(FM_PARAM, -1.f, 1.f, 0.f, "FM depth (linear, through zero)", "%", 0.f, 100.f);
 		configParam<StrataCellQ>(X_PARAM, 0.f, 1.f, 0.f, "X (column)");
 		configParam<StrataCellQ>(Y_PARAM, 0.f, 1.f, 0.f, "Y (row)");
@@ -956,7 +971,22 @@ struct Strata : Module {
 		                    inputs[Y_INPUT].getChannels(), inputs[Z_INPUT].getChannels()});
 		nch = std::min(nch, ST_POLY);
 		nVoices = nch;
-		float fBase = params[FREQ_PARAM].getValue();
+		// LFO: the same read, without the parts that only serve audio. The 2 Hz
+		// DC blocker would flatten a slow wave, and the band-limited corrections
+		// and the 4x filters ring for a few samples either side of a step.
+		bool lfo = params[LFO_PARAM].getValue() > 0.5f;
+		if (lfo != lfoWas) {
+			// nothing filtered in one range is left over for the other
+			for (Voice& v : voice) {
+				v.hpState = v.dcX = v.dcY = 0.f;
+				v.bl = StrataBl();
+				std::fill(v.lin, v.lin + 2 * ST_LINN, 0.f);
+				v.chain = false;
+			}
+			lfoWas = lfo;
+		}
+		float fBase = params[FREQ_PARAM].getValue() * (lfo ? ST_LFO_KNOB : 1.f);
+		float f0 = lfo ? ST_LFO_HZ : dsp::FREQ_C4;
 		float fmDepth = params[FM_PARAM].getValue();
 		float kx = params[X_PARAM].getValue(), ky = params[Y_PARAM].getValue(), kz = params[Z_PARAM].getValue();
 		outputs[OUT_OUTPUT].setChannels(nch);
@@ -967,9 +997,10 @@ struct Strata : Module {
 
 		for (int c = 0; c < nch; c++) {
 			Voice& v = voice[c];
-			float freq = dsp::FREQ_C4 * dsp::exp2_taylor5(fBase + inputs[VOCT_INPUT].getPolyVoltage(c));
+			float freq = f0 * dsp::exp2_taylor5(fBase + inputs[VOCT_INPUT].getPolyVoltage(c));
 			if (inputs[FM_INPUT].isConnected()) freq *= 1.f + fmDepth * inputs[FM_INPUT].getPolyVoltage(c) * 0.2f;
 			double inc = (double)freq * args.sampleTime;
+			v.hz = freq;
 
 			if (!T) {
 				v.phase += inc; v.phase -= std::floor(v.phase);
@@ -995,7 +1026,10 @@ struct Strata : Module {
 			// sweeps; the cost is that the top octave of harmonics fades out
 			// before Nyquist. Half an octave of margin was tried first and the
 			// harness measured the level being faded out aliasing at -36 dB.
-			float lf = v.mMip(std::max(eff * (float)ST_N, 1e-9f), [](float x) { return std::log2(x); }) + 1.f + darken;
+			float lf = v.mMip(std::max(eff * (float)ST_N, 1e-9f), [](float x) { return std::log2(x); }) + 1.f + (lfo ? 0.f : darken);
+			// at LFO rates every harmonic fits, so TILT counts down from the full
+			// frame, to the few harmonics it leaves on a C4 note
+			if (lfo) lf = std::max(lf, 0.f) + darken * 2.5f;
 			lf = clamp(lf, 0.f, (float)(ST_LEVELS - 1));
 			int k0 = (int)lf; float kf = lf - k0;
 			int k1 = std::min(k0 + 1, ST_LEVELS - 1);
@@ -1097,14 +1131,16 @@ struct Strata : Module {
 				h = readQ(qr, false) - readQ(ql, true);
 				d = (slopeQ(qr, false) * wr - slopeQ(ql, true) * wl) * sps;
 			};
-			bool bent = knee != 0.5f, seamy = bent || corrupt || shuffled;
+			bool bent = knee != 0.5f, seamy = !lfo && (bent || corrupt || shuffled);
 			// HARD sync: the cycle restarts now
 			if (inputs[HARD_INPUT].isConnected() && v.hard.process(inputs[HARD_INPUT].getPolyVoltage(c), 0.1f, 1.f)) {
-				float pb = slaveOf(v.phase), h, d;
-				seam(0.f, warpOf(pb), pb < knee ? wLo : wHi, wLo, h, d);
-				if (!(inc > 0.0)) d = 0.f;
+				if (!lfo) {
+					float pb = slaveOf(v.phase), h, d;
+					seam(0.f, warpOf(pb), pb < knee ? wLo : wHi, wLo, h, d);
+					if (!(inc > 0.0)) d = 0.f;
+					v.bl.add(0.f, h, d);
+				}
 				v.phase = 0.0;
-				v.bl.add(0.f, h, d);
 			}
 			// Everything else this sample does to the waveform's corners, each
 			// at its exact sub-sample position: the slave wrapping, the knee,
@@ -1165,7 +1201,7 @@ struct Strata : Module {
 					}
 				}
 			}
-			if (inc > 0.0 && masterWrap && ratio != std::floor(ratio)) {
+			if (!lfo && inc > 0.0 && masterWrap && ratio != std::floor(ratio)) {
 				float at = (float)((1.0 - a0) / inc) - 1.f;
 				float pb = ratio - std::floor(ratio), h, d;
 				seam(0.f, warpOf(pb), pb < knee ? wLo : wHi, wLo, h, d);
@@ -1173,9 +1209,11 @@ struct Strata : Module {
 			}
 			v.phase -= std::floor(v.phase);
 			float qNow = warpOf(slaveOf(v.phase));
-			float s = v.bl.process(corrupt || shuffled ? readQ(qNow, false) : frameS(0, qNow));
-			// TILT up: a one-pole high shelf
-			if (hiBoost > 0.f) { v.hpState += (s - v.hpState) * hpA; s += hiBoost * (s - v.hpState); }
+			float raw = corrupt || shuffled ? readQ(qNow, false) : frameS(0, qNow);
+			float s = lfo ? raw : v.bl.process(raw);
+			// TILT up: a one-pole high shelf, whose corner follows the rate of an
+			// LFO, as far above it as 1500 Hz is above C4
+			if (hiBoost > 0.f) { v.hpState += (s - v.hpState) * (lfo ? std::min(36.f * (float)std::fabs(inc), 1.f) : hpA); s += hiBoost * (s - v.hpState); }
 			// FOLD at four times the rate, each 4x sample anti-aliased by the
 			// folder's antiderivative too: the mean of the folder over the
 			// straight line from the last input, exact however many folds an
@@ -1185,6 +1223,12 @@ struct Strata : Module {
 			// fades in over the first tenth of the knob; the halfband stages run
 			// even at zero, where they are flat, so the latency never switches.
 			// The 2x-to-4x stages run at the 2x rate: fed twice a sample.
+			float y;
+			if (lfo) {
+				if (fold > 0.f) s = stFold(s * foldGain);
+				if (crushD > 0.f) s = stCrushQ(s, crushD);
+				y = s;
+			} else {
 			v.lin[v.linPos] = v.lin[v.linPos + ST_LINN] = s;
 			v.linPos = (v.linPos + 1) & (ST_LINN - 1);
 			// The chain only runs while it can change something: FOLD or CRUSH
@@ -1244,8 +1288,9 @@ struct Strata : Module {
 				}
 				s = v.dn1.process(y2[0], y2[1]);
 			}
-			float y = s - v.dcX + dcR * v.dcY;
+			y = s - v.dcX + dcR * v.dcY;
 			v.dcX = s; v.dcY = y;
+			}
 			outputs[OUT_OUTPUT].setVoltage(5.f * y, c);
 			if (mixing) {
 				// level falls with distance, d in cube widths: -3.5 dB a third of
@@ -1333,6 +1378,12 @@ struct Strata : Module {
 		if (!src.empty()) load(src);
 	}
 };
+
+void StrataFreqQ::range() {
+	bool lfo = module && module->params[Strata::LFO_PARAM].getValue() > 0.5f;
+	displayBase = lfo ? std::pow(2.f, ST_LFO_KNOB) : 2.f;
+	displayMultiplier = lfo ? ST_LFO_HZ : dsp::FREQ_C4;
+}
 
 std::string StrataCellQ::getDisplayValueString() {
 	Strata* m = dynamic_cast<Strata*>(module);
@@ -1475,19 +1526,28 @@ struct StrataDisplay : OpaqueWidget {
 			if (k == 0) nvgMoveTo(vg, X, Y); else nvgLineTo(vg, X, Y);
 		}
 		nvgStrokeColor(vg, nvgTransRGBAf(sfs::SCREEN_BLUE, 0.4f)); nvgStrokeWidth(vg, thick * 0.6f); nvgStroke(vg);
-		nvgBeginPath(vg);
-		for (int k = 0; k <= P; k++) {
-			float t = (float)k / P;
+		auto yAt = [&](float t, bool last) {
 			float p = t * ratio; p -= std::floor(p);
-			if (k == P && ratio == std::floor(ratio)) p = 0.f;   // a whole ratio ends where it began
+			if (last && ratio == std::floor(ratio)) p = 0.f;   // a whole ratio ends where it began
 			float q = p < knee ? 0.5f * p / knee : 0.5f + 0.5f * (p - knee) / (1.f - knee);
 			float s = readAt(q);
 			if (fold > 0.f) s = stFold(s * stFoldGain(fold));
 			if (crushD > 0.f) s = stCrushQ(s, crushD);
-			float X = bx + t * bw, Y = cy - clamp(s, -1.2f, 1.2f) * amp;
+			return cy - clamp(s, -1.2f, 1.2f) * amp;
+		};
+		nvgBeginPath(vg);
+		for (int k = 0; k <= P; k++) {
+			float t = (float)k / P, X = bx + t * bw, Y = yAt(t, k == P);
 			if (k == 0) nvgMoveTo(vg, X, Y); else nvgLineTo(vg, X, Y);
 		}
 		nvgStrokeColor(vg, sfs::SCREEN_HOT); nvgStrokeWidth(vg, thick); nvgLineJoin(vg, NVG_ROUND); nvgStroke(vg);
+		// an LFO slow enough to follow by eye: a dot where it is in its cycle
+		const Strata::Voice& vc = module->voice[vi];
+		if (module->params[Strata::LFO_PARAM].getValue() > 0.5f && std::fabs(vc.hz) < 12.f) {
+			float t = clamp((float)vc.phase, 0.f, 1.f);
+			nvgBeginPath(vg); nvgCircle(vg, bx + t * bw, yAt(t, false), thick * 1.9f);
+			nvgFillColor(vg, sfs::SCREEN_TEXT); nvgFill(vg);
+		}
 	}
 	// Poly: one wave per voice, each from its own point in the table. Two or
 	// three stack as full-width rows (a wave reads best wide); from four on
@@ -1959,6 +2019,10 @@ struct StrataWidget : ModuleWidget {
 			addInput(createInputCentered<sfs::Jack>(mm2px(Vec(ST_PX2[i], ST_PCV2)), module, PI2[i]));
 			lbl->pairDown(ST_PX2[i], ST_PY2, ST_PCV2, PN2[i]);
 		}
+		// VCO / LFO, under the FREQ whose range it sets
+		addParam(createParamCentered<CKSS>(mm2px(Vec(ST_PX[0], ST_PY2)), module, Strata::LFO_PARAM));
+		lbl->trim(ST_PX[0], ST_PY2, "LFO");
+		lbl->add(ST_PX[0], ST_PY2 + 7.0f, "VCO");
 		// the rules: one across between the rows, and two verticals running down
 		// both rows, so they read as three column groups: pitch | where (X/Y/Z,
 		// GLIDE, and the listeners' turns) | shape (the macros and the read)
