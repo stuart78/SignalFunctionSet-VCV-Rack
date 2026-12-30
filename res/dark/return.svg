@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="20.32mm" height="128.5mm" viewBox="0 0 20.32 128.5">
+<rect width="20.32" height="128.5" fill="#3A3A3E"/>
+  <g id="PanelArt">
+    <rect x="1.27" y="110.49" width="17.78" height="16.51" rx="1.35" fill="#0D0D0E"/>
+  </g>
+  <g id="Reticules" style="display:none">
+    <circle cx="15.24" cy="36.83" r="3.02" fill="none" stroke="#707078" stroke-width="0.17"/>
+    <circle cx="15.24" cy="62.23" r="3.97" fill="none" stroke="#707078" stroke-width="0.17"/>
+    <rect x="1.75" y="75.37" width="6.65" height="32.67" rx="0.81" fill="none" stroke="#707078" stroke-width="0.17"/>
+    <circle cx="15.24" cy="104.14" r="3.97" fill="none" stroke="#707078" stroke-width="0.17"/>
+    <circle cx="5.08" cy="120.65" r="3.97" fill="none" stroke="#707078" stroke-width="0.17"/>
+    <circle cx="15.24" cy="120.65" r="3.97" fill="none" stroke="#707078" stroke-width="0.17"/>
+  </g>
+</svg>

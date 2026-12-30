@@ -323,7 +323,8 @@ struct Panel : app::ThemedSvgPanel {
 		ThemedSvgPanel::step();
 	}
 };
-static inline Panel* themedPanel(const std::string& name) {
+template <class P = Panel>
+static inline P* themedPanel(const std::string& name) {
 	// Rack's screenshot mode (`Rack -t`) draws light panels whatever the setting
 	// says -- Fundamental's come out light too -- so dark renders for review are
 	// made with SFS_PREFER_DARK=1 in the environment, which turns the setting on
@@ -332,8 +333,8 @@ static inline Panel* themedPanel(const std::string& name) {
 	if (forceDark) settings::preferDarkPanels = true;
 	// and here as well as in step(): a screenshot draws a panel without stepping it
 	syncTheme();
-	return createPanel<Panel>(asset::plugin(pluginInstance, "res/" + name + ".svg"),
-	                          asset::plugin(pluginInstance, "res/dark/" + name + ".svg"));
+	return createPanel<P>(asset::plugin(pluginInstance, "res/" + name + ".svg"),
+	                      asset::plugin(pluginInstance, "res/dark/" + name + ".svg"));
 }
 // Rack's own themed jack: silver in light mode, dark in dark mode.
 using Jack = ThemedPJ301MPort;

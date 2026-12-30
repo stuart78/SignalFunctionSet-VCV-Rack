@@ -31,6 +31,7 @@
 #include "preview.hpp"
 #include "fastmath.hpp"
 #include "waveguide.hpp"
+#include <algorithm>
 #include <cmath>
 #include <string>
 
@@ -201,6 +202,10 @@ struct Pole : Module {
 		float lay[PO_N] = {0, 0, 0, 0}, shift = 0.f, knobLf = 0.f;
 		bool smInit = false, snapGain = false;
 		float cvSm = 0.f; bool cvInit = false;
+		// what the last Q share-out and level were worked out from: with no
+		// control moving, neither is worked out again
+		float qKey[2 * PO_N] = {}, qOut[2][PO_N] = {}; bool qOk = false;
+		float gKey[3 * PO_N + 5] = {}, gOut = 1.f; bool gOk = false;
 		// published for the screen
 		float pubF[PO_N] = {0, 0, 0, 0}, pubQs[PO_N] = {1, 1, 1, 1}, pubQp[PO_N] = {1, 1, 1, 1};
 		float pubBw[PO_N] = {0, 0, 0, 0};
@@ -357,9 +362,11 @@ struct Pole : Module {
 
 	void resetPairs(int s) { for (int i = 0; i < PO_N; i++) trim[s][i] = wtrim[s][i] = 0.f; }
 	void copySide(int from, int to) {
+		// The knobs first when they show the side being written: process()
+		// copies them into val[edit] every sample.
+		if (edit == to) for (int k = 0; k < NK; k++) params[k].setValue(val[from][k]);
 		for (int k = 0; k < NK; k++) val[to][k] = val[from][k];
 		for (int i = 0; i < PO_N; i++) { trim[to][i] = trim[from][i]; wtrim[to][i] = wtrim[from][i]; }
-		if (edit == to) editReq = to;      // push the copied values onto the knobs
 	}
 
 	// ── resolve one side's configuration (control rate, plus CUTOFF per sample) ──
@@ -494,8 +501,14 @@ struct Pole : Module {
 		float f[PO_N], qs[PO_N], qc[PO_N];
 		for (int i = 0; i < PO_N; i++) f[i] = std::max(S.fCur[i], PO_FMIN);
 		static const int ALL[4] = {0, 1, 2, 3}, CA[2] = {0, 1}, CB[2] = {2, 3};
-		shareQ(f, c.q, ALL, 4, qs);
-		shareQ(f, c.q, CA, 2, qc); shareQ(f, c.q, CB, 2, qc);
+		float qk[2 * PO_N];
+		for (int i = 0; i < PO_N; i++) { qk[i] = f[i]; qk[PO_N + i] = c.q[i]; }
+		if (!S.qOk || !std::equal(qk, qk + 2 * PO_N, S.qKey)) {
+			shareQ(f, c.q, ALL, 4, S.qOut[0]);
+			shareQ(f, c.q, CA, 2, S.qOut[1]); shareQ(f, c.q, CB, 2, S.qOut[1]);
+			std::copy(qk, qk + 2 * PO_N, S.qKey); S.qOk = true;
+		}
+		for (int i = 0; i < PO_N; i++) { qs[i] = S.qOut[0][i]; qc[i] = S.qOut[1][i]; }
 		bool first = S.kT[0][0] < 0.f;
 		for (int i = 0; i < PO_N; i++) {
 			S.kT[0][i] = 1.f / qs[i];
@@ -506,7 +519,13 @@ struct Pole : Module {
 		float gt = 1.f;
 		float qsv[PO_N], qpv[PO_N];
 		for (int i = 0; i < PO_N; i++) { qsv[i] = 1.f / S.ks[i]; qpv[i] = 1.f / S.kp[i]; }
-		if (levelHold && S.gCur[0] > 0.f) {
+		float gk[3 * PO_N + 5];
+		for (int i = 0; i < PO_N; i++) { gk[i] = S.gCur[i]; gk[PO_N + i] = S.ks[i]; gk[2 * PO_N + i] = S.kp[i]; }
+		gk[3 * PO_N] = S.wl; gk[3 * PO_N + 1] = S.wb; gk[3 * PO_N + 2] = S.wh; gk[3 * PO_N + 3] = S.topo;
+		gk[3 * PO_N + 4] = parEndDsp ? -sr : sr;
+		const bool same = S.gOk && std::equal(gk, gk + 3 * PO_N + 5, S.gKey);
+		if (levelHold && same) gt = S.gOut;
+		else if (levelHold && S.gCur[0] > 0.f) {
 			float pk = 1e-6f, qmax = 0.707f;
 			for (int g = 0; g < PO_GRID; g++)
 				pk = std::max(pk, magAt(S, 20.f * std::pow(1000.f, g / (float)(PO_GRID - 1)), qsv, qpv));
@@ -519,6 +538,7 @@ struct Pole : Module {
 			// gathered Butterworth set (Q 0.707) passes at unity.
 			float target = std::sqrt(qmax / 0.707f);
 			gt = clamp(target / pk, 1.f / 16.f, 64.f);
+			std::copy(gk, gk + 3 * PO_N + 5, S.gKey); S.gOut = gt; S.gOk = true;
 		}
 		S.gainT = gt;
 		if (S.snapGain) { S.gain = S.gain1 = gt; S.snapGain = false; }
@@ -585,6 +605,9 @@ struct Pole : Module {
 
 		float inL = inputs[IN_L_INPUT].getVoltage();
 		float inR = inputs[IN_R_INPUT].isConnected() ? inputs[IN_R_INPUT].getVoltage() : inL;
+		// one bad sample would otherwise stay in the filters' states for good
+		if (!std::isfinite(inL)) inL = 0.f;
+		if (!std::isfinite(inR)) inR = 0.f;
 		float x[2] = {inL * PO_IN, inR * PO_IN};
 		float out[2];
 		const int* ord = PO_ORDERS[orderDsp];
@@ -709,6 +732,19 @@ static Pole* polePreview() {
 }
 SFS_PREVIEW(Pole, polePreview);
 
+// Undo for what is done on the screen and from the menu: the module is saved
+// before and after, as Rack does for a preset. `before` is taken over.
+static json_t* poBefore(Module* m) { return APP && APP->engine && m ? APP->engine->moduleToJson(m) : nullptr; }
+static void poAfter(Module* m, const char* name, json_t* before) {
+	if (!before) return;
+	history::ModuleChange* c = new history::ModuleChange;
+	c->name = name;
+	c->moduleId = m->id;
+	c->oldModuleJ = before;
+	c->newModuleJ = APP->engine->moduleToJson(m);
+	APP->history->push(c);
+}
+
 static const float PO_DB_TOP = 18.f, PO_DB_BOT = -42.f;
 
 struct PoleDisplay : Widget {
@@ -717,6 +753,10 @@ struct PoleDisplay : Widget {
 	void step() override { preview.step(); Widget::step(); }
 	std::shared_ptr<Font> font;
 	int drag = -1;          // pair being dragged
+	float dragT = 0.f, dragW = 0.f;   // its position and width when the drag began
+	int dragS = 0;
+	json_t* oldJ = nullptr;           // the module as it was then, for undo
+	~PoleDisplay() { if (oldJ) json_decref(oldJ); }
 	int hover = -1;
 	Vec dragPos;
 
@@ -736,7 +776,7 @@ struct PoleDisplay : Widget {
 	int markSide() const { return module && module->stereoNow == PO_INDEP ? module->edit : 0; }
 	// Where a pair's mark is drawn: on its curve, kept inside the plot. A pair
 	// below 20 Hz or above 20 kHz (SPREAD, SHIFT or a drag can put one there)
-	// is held at the edge, and `out` is set to that edge (-1 left, 1 right).
+	// is drawn at the edge, and `out` is set to that edge (-1 left, 1 right).
 	Vec markPos(int s, int i, int* out = nullptr) const {
 		const Pole::Side& S = module->side[s];
 		float x = xOfF(S.pubF[i]);
@@ -770,15 +810,23 @@ struct PoleDisplay : Widget {
 			int w;
 			if (tabHit(e.pos, w)) { module->editReq = w; e.consume(this); return; }
 			drag = hit(e.pos);
-			if (drag >= 0) e.consume(this);
+			if (drag >= 0) {
+				dragS = markSide();
+				dragT = module->trim[dragS][drag]; dragW = module->wtrim[dragS][drag];
+				if (oldJ) json_decref(oldJ);
+				oldJ = poBefore(module);
+				e.consume(this);
+			}
 		}
 	}
 	void onDoubleClick(const DoubleClickEvent& e) override {
 		int i = drag >= 0 ? drag : hover;
 		if (!module || i < 0) return;
 		int s = markSide();
+		json_t* before = drag >= 0 ? nullptr : poBefore(module);   // a drag records it when it ends
 		module->trim[s][i] = 0.f;
 		module->wtrim[s][i] = 0.f;
+		poAfter(module, "reset pole pair", before);
 		e.consume(this);
 	}
 	void onDragMove(const DragMoveEvent& e) override {
@@ -793,7 +841,14 @@ struct PoleDisplay : Widget {
 		module->trim[s][drag] = clamp(module->trim[s][drag] + d.x * octPerPx() * k, -6.f, 6.f);
 		module->wtrim[s][drag] = clamp(module->wtrim[s][drag] - d.y / (py1() - py0()) * 6.f * k, -4.f, 4.f);
 	}
-	void onDragEnd(const DragEndEvent& e) override { drag = -1; }
+	void onDragEnd(const DragEndEvent& e) override {
+		if (module && drag >= 0 && oldJ
+		    && (module->trim[dragS][drag] != dragT || module->wtrim[dragS][drag] != dragW)) {
+			poAfter(module, "move pole pair", oldJ);
+			oldJ = nullptr;
+		}
+		drag = -1;
+	}
 	void onHover(const HoverEvent& e) override { hover = hit(e.pos); Widget::onHover(e); }
 	void onLeave(const LeaveEvent& e) override { hover = -1; }
 
@@ -804,11 +859,27 @@ struct PoleDisplay : Widget {
 		nvgFill(args.vg);
 	}
 
+	// Evenly spaced points, with more round each pair and halfway between
+	// neighbours: even spacing alone cuts the top off a narrow peak and leaves
+	// a flat bottom on a narrow dip.
 	void curvePath(NVGcontext* vg, const Pole::Side& S, int n) const {
-		for (int k = 0; k <= n; k++) {
-			float f = 20.f * std::pow(1000.f, k / (float)n);
+		std::vector<float> fs;
+		fs.reserve(n + 1 + 2 * PO_N * 17);
+		for (int k = 0; k <= n; k++) fs.push_back(20.f * std::pow(1000.f, k / (float)n));
+		float c[PO_N];
+		for (int i = 0; i < PO_N; i++) c[i] = std::max(S.pubF[i], 1.f);
+		std::sort(c, c + PO_N);
+		for (int i = 0; i < PO_N; i++) {
+			for (int j = -8; j <= 8; j++) fs.push_back(c[i] * std::exp2(0.001f * j * std::abs(j)));
+			if (i) for (int j = -8; j <= 8; j++) fs.push_back(std::sqrt(c[i] * c[i - 1]) * std::exp2(0.01f * j));
+		}
+		std::sort(fs.begin(), fs.end());
+		bool started = false;
+		for (float f : fs) {
+			if (f < 20.f || f > 20000.f) continue;
 			float x = xOfF(f), y = yOfDb(dbAt(S, f));
-			if (k == 0) nvgMoveTo(vg, x, y); else nvgLineTo(vg, x, y);
+			if (!started) nvgMoveTo(vg, x, y); else nvgLineTo(vg, x, y);
+			started = true;
 		}
 	}
 
@@ -840,7 +911,7 @@ struct PoleDisplay : Widget {
 
 		nvgSave(vg);
 		nvgScissor(vg, x0, y0, x1 - x0, y1 - y0);
-		const int NPT = 180;
+		const int NPT = 360;
 		// L: filled, what leaves the left jack
 		nvgBeginPath(vg);
 		curvePath(vg, L, NPT);
@@ -984,6 +1055,7 @@ struct PoleWidget : ModuleWidget {
 		addParam(createParamCentered<Rogan1PWhite>(mm2px(Vec(PO_X[1], PO_Y_KNOB)), module, Pole::SHIFT_PARAM));
 		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(PO_X[1], PO_Y_KCV)), module, Pole::SHIFT_INPUT));
 		lbl->rogan(PO_X[1], PO_Y_KNOB, "SHIFT");
+		lbl->zeroMark(PO_X[1], PO_Y_KNOB, 5.315f);
 		lbl->link(PO_X[1], PO_Y_KNOB, PO_X[1], PO_Y_KCV);
 		addParam(createParamCentered<Rogan1PWhite>(mm2px(Vec(PO_X[2], PO_Y_KNOB)), module, Pole::WIDTH_PARAM));
 		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(PO_X[2], PO_Y_KCV)), module, Pole::WIDTH_INPUT));
@@ -1015,6 +1087,7 @@ struct PoleWidget : ModuleWidget {
 		addParam(createParamCentered<Trimpot>(mm2px(Vec(PO_X[4], PO_Y_TRIM)), module, Pole::AMOUNT_PARAM));
 		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(PO_X[4], PO_Y_TCV)), module, Pole::AMOUNT_INPUT));
 		lbl->pairDown(PO_X[4], PO_Y_TRIM, PO_Y_TCV, "AMOUNT");
+		lbl->zeroMark(PO_X[4], PO_Y_TRIM, 3.f);
 
 		// the foot: inputs left, outputs on the plate
 		addInput(createInputCentered<sfs::Jack>(mm2px(Vec(PO_X[0], PO_Y_FOOT)), module, Pole::IN_L_INPUT));
@@ -1034,7 +1107,8 @@ struct PoleWidget : ModuleWidget {
 		menu->addChild(createSubmenuItem("Starting points", "", [=](Menu* sub) {
 			sub->addChild(createMenuLabel("Each one shows on the screen which control to move"));
 			for (int i = 0; i < PO_NPRESETS; i++)
-				sub->addChild(createMenuItem(PO_PRESETS[i].name, "", [=]() { m->applyPreset(i); }));
+				sub->addChild(createMenuItem(PO_PRESETS[i].name, "", [=]() {
+					json_t* before = poBefore(m); m->applyPreset(i); poAfter(m, "load starting point", before); }));
 		}));
 		menu->addChild(createIndexPtrSubmenuItem("Parallel end of TOPOLOGY",
 			{"Four bands side by side", "Two chains of two (pairs 1-2 beside pairs 3-4)"}, &m->parEnd));
@@ -1051,14 +1125,16 @@ struct PoleWidget : ModuleWidget {
 				[=](size_t i) { m->cvSlewMs = MS[i]; }));
 		}
 		menu->addChild(createIndexSubmenuItem("Level",
-			{"Corrected (gain holds the response's peak near a fixed level)", "Uncorrected (no gain after the filter)"},
+			{"Corrected (gain keeps the peak of the response near a fixed level)", "Uncorrected (no gain after the filter)"},
 			[=]() { return m->levelHold ? 0 : 1; }, [=](size_t i) { m->levelHold = i == 0; }));
 		menu->addChild(new MenuSeparator);
 		menu->addChild(createMenuLabel("Drag a pair on the screen sideways to move it, up to narrow it"));
 		menu->addChild(createMenuItem("Reset the pairs' positions and widths", "", [=]() {
-			m->resetPairs(0); m->resetPairs(1); }));
-		menu->addChild(createMenuItem("Copy L to R (Independent)", "", [=]() { m->copySide(0, 1); m->rInit = true; }));
-		menu->addChild(createMenuItem("Copy R to L (Independent)", "", [=]() { m->copySide(1, 0); }));
+			json_t* before = poBefore(m); m->resetPairs(0); m->resetPairs(1); poAfter(m, "reset pole pairs", before); }));
+		menu->addChild(createMenuItem("Copy L to R (Independent)", "", [=]() {
+			json_t* before = poBefore(m); m->copySide(0, 1); m->rInit = true; poAfter(m, "copy L to R", before); }));
+		menu->addChild(createMenuItem("Copy R to L (Independent)", "", [=]() {
+			json_t* before = poBefore(m); m->copySide(1, 0); poAfter(m, "copy R to L", before); }));
 	}
 };
 

@@ -6,6 +6,7 @@ Status, 2026-12-22: the module is built (`src/descant.cpp`, 32HP, code-drawn pan
 
 - **One source sequence.** It is drawn on the screen in Incquencer's sequence editor (length, notes, note lengths, velocity), or recorded into that editor from V/OCT, GATE and VEL inputs.
 - **Three generated voices**, each with its own V/OCT, GATE and VEL outputs.
+- **EOC** (2026-12-30, issue #25): a 1 ms trigger each time the sequence starts again, a BAR that brings it back to the start included, and not on the first step after a RESET. The voices loop with the sequence, so it is one trigger and not one per line.
 - **Three controls, moved by the user**: RHYTHM, INDEPENDENCE and TENSION, each with a CV.
 - **ROOT and SCALE inputs.** The key is given, never guessed from the notes.
 - **CLOCK and BAR inputs.**

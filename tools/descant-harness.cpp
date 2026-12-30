@@ -110,6 +110,21 @@ int main() {
 		r.run(1100);
 		check(r.m.pos == 0, "RESET: the next clock plays the first step");
 	}
+	printf("EOC\n");
+	{
+		// the clocks on which it went high, and how many samples it was high for
+		struct Eoc { std::vector<int> at; int high = 0; bool was = false; };
+		auto watch = [](Rig& g, Eoc& e) { g.each = [&g, &e](int64_t) { bool h = g.m.outputs[M::EOC_OUTPUT].getVoltage() > 5.f; if (h && !e.was) e.at.push_back(g.clocks - 1); e.high += h; e.was = h; }; };
+		Rig g; Eoc e; watch(g, e); g.steps(200);
+		check(e.at == std::vector<int>({64, 128, 192}) && std::abs(e.high - 3 * 48) <= 3, "a 1 ms trigger each time the sequence starts again, and none on the first step");
+		Rig u; Eoc f; u.m.seq.setLen(5); u.run(800, false); watch(u, f); u.steps(17);
+		check(f.at == std::vector<int>({5, 10, 15}), "a sequence that is not whole bars long: at its own end");
+		Rig r; Eoc x; watch(r, x); sfs::previewConnect(r.m.inputs[M::RESET_INPUT], 1); r.steps(30);
+		r.m.inputs[M::RESET_INPUT].setVoltage(10.f); r.run(100); r.m.inputs[M::RESET_INPUT].setVoltage(0.f); r.run(1100); r.steps(68);
+		check(x.at.size() == 1 && x.at[0] == 30 + 64, "RESET sends none, and the count goes on from there");
+		Rig b; Eoc y; b.bar = 16; b.m.seq.setLen(16); sfs::previewConnect(b.m.inputs[M::BAR_INPUT], 1); b.run(800, false); b.phase = 5 * (int64_t)b.per; watch(b, y); b.steps(16 * 3);
+		check(y.at.size() == 3, string::f("brought back to the start by BAR: a trigger there too (%d)", (int)y.at.size()));
+	}
 	printf("new lines\n");
 	{
 		Rig g; g.steps(70); DcLines a = *g.m.cur.load();

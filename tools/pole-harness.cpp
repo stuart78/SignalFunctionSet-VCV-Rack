@@ -386,6 +386,37 @@ int main() {
 		check(finite && peak <= 10.f, string::f("10 s of random CV and audio-rate FM: finite, peak %.1f V", peak));
 	}
 
+	printf("a bad input sample, and undo\n");
+	{
+		Rig r; Chord c;
+		for (int i = 0; i < 2000; i++) r.step(c.next());
+		r.step(NAN); r.step(INFINITY);
+		double e = 0; bool fin = true;
+		for (int i = 0; i < 4800; i++) { r.step(c.next()); fin = fin && std::isfinite(r.L()) && std::isfinite(r.R()); e += r.L() * r.L(); }
+		check(fin && e / 4800 > 0.01, "after a NaN and an infinity at the input the output carries on");
+	}
+	{
+		// undo restores the module's saved state: params, then dataFromJson
+		Rig r;
+		r.set(Pole::CUTOFF_PARAM, 1.25f); r.set(Pole::STEREO_PARAM, PO_RATIO); r.m.trim[0][2] = 0.4f;
+		for (int i = 0; i < 100; i++) r.step(0.f);
+		json_t* was = r.m.dataToJson(); std::vector<Param> wasP = r.m.params;   // Rack restores params first (its own paramsToJson needs an engine)
+		r.m.applyPreset(8);
+		for (int i = 0; i < 100; i++) r.step(0.f);
+		bool moved = r.m.trim[0][2] == 0.f && r.m.params[Pole::CUTOFF_PARAM].getValue() != 1.25f;
+		r.m.params = wasP; r.m.dataFromJson(was); json_decref(was);
+		for (int i = 0; i < 100; i++) r.step(0.f);
+		check(moved && r.m.trim[0][2] == 0.4f && r.m.params[Pole::CUTOFF_PARAM].getValue() == 1.25f && r.m.stereoNow == PO_RATIO,
+			"a starting point can be undone, pairs included");
+		// a copy onto the side being edited is right in a save made straight after it
+		r.set(Pole::STEREO_PARAM, PO_INDEP); for (int i = 0; i < 100; i++) r.step(0.f);
+		r.m.editReq = 1; r.step(0.f); r.set(Pole::CUTOFF_PARAM, -2.f); r.step(0.f);
+		r.m.copySide(0, 1);
+		json_t* now = r.m.dataToJson(); std::vector<Param> nowP = r.m.params;
+		r.m.params = nowP; r.m.dataFromJson(now); json_decref(now);
+		check(r.m.edit == 1 && r.m.val[1][0] == 1.25f, "copy L to R while editing R survives a save made at once");
+	}
+
 	printf("cost\n");
 	{
 		for (int mod = 0; mod < 2; mod++) {

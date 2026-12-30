@@ -36,11 +36,11 @@ def margin_mm(panel_w_mm):
     return 2.54 if panel_w_mm <= 8 * 5.08 + 0.01 else 5.08
 
 
-def group(panel_w_mm, upmm, indent="    "):
+def group(panel_w_mm, upmm, indent="    ", top=TOP_MM):
     """The mark placed top right on a panel `panel_w_mm` wide, in a file with
     `upmm` units to the mm."""
     x = (panel_w_mm - margin_mm(panel_w_mm) - W_MM) * upmm
-    y = TOP_MM * upmm
+    y = top * upmm
     k = upmm / UNITS_PER_MM
     head = (f'{indent}<g id="Logo" transform="translate({x:.3f} {y:.3f}) '
             f'scale({k:.6f}) translate({-ORIGIN[0]:g} {-ORIGIN[1]:g})">')

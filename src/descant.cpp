@@ -87,7 +87,7 @@ struct Descant : Module {
 		CLOCK_INPUT, BAR_INPUT, RESET_INPUT, NEW_INPUT, RHYTHM_INPUT, INDEP_INPUT, TENSION_INPUT,
 		ROOT_INPUT, SCALE_INPUT, REC_VOCT_INPUT, REC_GATE_INPUT, REC_VEL_INPUT, REC_INPUT, INPUTS_LEN
 	};
-	enum OutputId { ENUMS(VOCT_OUTPUT, DC_LINES), ENUMS(GATE_OUTPUT, DC_LINES), ENUMS(VEL_OUTPUT, DC_LINES), OUTPUTS_LEN };
+	enum OutputId { ENUMS(VOCT_OUTPUT, DC_LINES), ENUMS(GATE_OUTPUT, DC_LINES), ENUMS(VEL_OUTPUT, DC_LINES), EOC_OUTPUT, OUTPUTS_LEN };
 	enum LightId { NEW_LIGHT, REC_LIGHT, LIGHTS_LEN };
 
 	// ── what is set on the screen ──
@@ -123,6 +123,7 @@ struct Descant : Module {
 	sfs::BusScale sc;
 	int stop[3] = {};                  // where the three controls are, CV included
 	sfs::GatePulse gate[DC_LINES];
+	dsp::PulseGenerator eoc;           // the sequence has come round
 	float vOut[DC_LINES] = {}, velOut[DC_LINES] = {};
 	float semiNow[DC_LINES] = {};      // what each line is playing, from the root
 	int sounding[DC_LINES] = {};       // steps left of it, for the screen
@@ -198,6 +199,7 @@ struct Descant : Module {
 			configOutput(GATE_OUTPUT + l, who + " gate");
 			configOutput(VEL_OUTPUT + l, who + " velocity (0-10 V)");
 		}
+		configOutput(EOC_OUTPUT, "End of cycle (a trigger each time the sequence starts again)");
 		for (std::atomic<DcLines*>& g : gone) g = nullptr;
 		sfs::busScaleFromIndex(1, sc);
 		starter();
@@ -417,6 +419,7 @@ struct Descant : Module {
 		else if (len % b == 0) barPos = next % b;
 		bool phrase = next == 0;
 		pos = next;
+		if (phrase && !first) eoc.trigger(1e-3f);      // every line loops with the sequence, so one trigger is all of them
 		recordStep(was);
 		if (atPhrase && !soon ? phrase : barPos == 0 || phrase) land();
 		playStep(jumped);
@@ -604,6 +607,7 @@ struct Descant : Module {
 				if (barPos) {
 					barPos = 0;
 					if (len % b == 0 && pos % b) { int r = pos % b; pos = (r <= b / 2 ? pos - r : pos + b - r) % len; }
+					if (pos == 0) eoc.trigger(1e-3f);
 					if (!atPhrase || pos == 0) land();
 					playStep(true);
 				}
@@ -651,6 +655,7 @@ struct Descant : Module {
 			outputs[GATE_OUTPUT + l].setVoltage(g ? 10.f : 0.f);
 			outputs[VEL_OUTPUT + l].setVoltage(w);
 		}
+		outputs[EOC_OUTPUT].setVoltage(eoc.process(dt) ? 10.f : 0.f);
 		if (landed > 0.f) landed -= dt;
 		if ((frame & 255) == 0) {
 			bool blink = std::fmod(frame * dt, 0.3f) < 0.15f;
@@ -754,7 +759,8 @@ static const float DC_STATX = 109.4f, DC_STATW = 41.5f;
 // panel columns
 static const float DC_KY = 86.36f, DC_JY = 101.6f, DC_BY = 118.11f;
 static const float DC_KX[6] = {10.16f, 30.48f, 50.8f, 71.12f, 91.44f, 106.68f};
-static const float DC_BX[8] = {10.16f, 22.86f, 35.56f, 55.88f, 68.58f, 81.28f, 93.98f, 106.68f};
+static const float DC_BX[8] = {10.16f, 22.86f, 35.56f, 50.8f, 60.96f, 72.39f, 82.55f, 92.71f};
+static const float DC_EX = 106.68f;                                   // EOC, in line with the VEL outputs
 static const float DC_OX[DC_LINES] = {121.92f, 132.08f, 142.24f, 152.4f};
 static const float DC_OY[3] = {90.17f, 104.14f, 118.11f};
 
@@ -1274,14 +1280,16 @@ struct DescantWidget : ModuleWidget {
 		for (int i = 0; i < 8; i++) lbl->jack(DC_BX[i], DC_BY, FOOT[i]);
 		lbl->link(DC_BX[3], DC_BY, DC_BX[7], DC_BY);
 		lbl->divider(81.28f, 78.74f, 81.28f, 106.68f);
-		lbl->divider(5.08f, 109.22f, 111.76f, 109.22f);
-		lbl->divider(46.99f, 111.76f, 46.99f, 123.19f);
+		lbl->divider(5.08f, 109.22f, 97.79f, 109.22f);
+		lbl->divider(43.18f, 111.76f, 43.18f, 123.19f);
 		static const char* const HEAD[DC_LINES] = {"SEQ", "1", "2", "3"};
 		static const char* const ROWS[3] = {"V/OCT", "GATE", "VEL"};
 		for (int l = 0; l < DC_LINES; l++) {
 			lbl->add(DC_OX[l], 79.5f, HEAD[l], sfs::PanelLabels::ON_PLATE);
 			for (int k = 0; k < 3; k++) lbl->jackOnPlate(DC_OX[l], DC_OY[k], ROWS[k]);
 		}
+
+		lbl->jackOnPlate(DC_EX, DC_BY, "EOC");
 
 		addParam(createLightParamCentered<VCVLightButton<MediumSimpleLight<WhiteLight>>>(mm2px(Vec(DC_KX[0], DC_KY)), module, Descant::NEW_PARAM, Descant::NEW_LIGHT));
 		addParam(createParamCentered<Rogan1PWhite>(mm2px(Vec(DC_KX[1], DC_KY)), module, Descant::RHYTHM_PARAM));
@@ -1308,6 +1316,7 @@ struct DescantWidget : ModuleWidget {
 			addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(DC_OX[l], DC_OY[1])), module, Descant::GATE_OUTPUT + l));
 			addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(DC_OX[l], DC_OY[2])), module, Descant::VEL_OUTPUT + l));
 		}
+		addOutput(createOutputCentered<sfs::Jack>(mm2px(Vec(DC_EX, DC_BY)), module, Descant::EOC_OUTPUT));
 	}
 
 	void appendContextMenu(Menu* menu) override {

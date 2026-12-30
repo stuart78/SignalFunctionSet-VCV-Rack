@@ -80,6 +80,10 @@ void init(Plugin* p) {
 	p->addModel(modelShiver);
 	p->addModel(modelChurn);
 	p->addModel(modelStagger);
+	p->addModel(modelStem);
+	p->addModel(modelDesk);
+	p->addModel(modelReturn);
+	p->addModel(modelBooth);
 
 	// Add modules here
 	// p->addModel(modelMyModule);

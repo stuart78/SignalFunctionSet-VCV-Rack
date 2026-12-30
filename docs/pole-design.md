@@ -1,7 +1,7 @@
 # Pole design
 
-A stereo filter of four pole pairs (20HP, slug `Pole`, built hidden
-2026-11-14). Prototype: `tools/filter-proto.cpp` (free of Rack, renders the
+A stereo filter of four pole pairs (20HP, slug `Pole`, built 2026-11-14, no
+longer hidden from 2026-12-27). Prototype: `tools/filter-proto.cpp` (free of Rack, renders the
 listening WAVs). Module: `src/pole.cpp`. Checks: `tools/pole-harness.cpp`.
 
 ## Why it should exist
@@ -61,7 +61,7 @@ Pair *i* sits at `f_i = CUTOFF · 2^(SPREAD · pos_i) + SHIFT`:
   With saturation between stages, a resonant pair saturating before or after
   the others is audible (`08`).
 - **LAG** applies a separate slew to each pair's CUTOFF, staggered. While
-  CUTOFF holds still the pairs sit together; a fast move fans them out into
+  CUTOFF stays still the pairs sit together; a fast move fans them out into
   separate peaks, which gather again when the move stops. How fast CUTOFF
   moves therefore changes the timbre as well as the frequency (the idea of
   Flock's LAG).
@@ -105,7 +105,7 @@ relation, so R can be modulated on its own without Independent.
    peak. Swing drops to 5.4 dB (`02d`). The screen draws the same curve, so
    the correction needs no extra computation.
 3. **Order makes no audible difference without DRIVE** (104 dB below the signal), so ORDER
-   is a menu item rather than a panel control. Strictly that holds while the
+   is a menu item rather than a panel control. Strictly that is true while the
    coefficients stand still: a time-varying chain does not commute. The
    module's first build showed it, at −35 dB, because for its first 16
    samples every pair sat at the 8 Hz floor, gathered, and its Q was shared
@@ -193,8 +193,10 @@ frequency it names.
   835, 465, 363 Hz, and gather once the move stops.
 - 10 s of random CV on every control plus audio-rate FM on CUTOFF: finite,
   peak 9.9 V.
-- Cost: 1.0% of an M4 core static with both chains running, 1.2% with CUTOFF
-  modulated (the glide sets every pair's coefficients every sample).
+- Cost: 0.4% of an M4 core static with both chains running, 1.1% with CUTOFF
+  modulated (the glide sets every pair's coefficients every sample). The Q
+  share-out and the level correction are kept until one of their inputs moves
+  (2026-12-27), which halved the static cost.
 - Fifteen one-step changes (above): none clicks. Every starting point loads at
   the Q and frequency it names and plays a saw chord between −8 and +6 dB.
 
@@ -216,9 +218,12 @@ The magnitude response over 20 Hz to 20 kHz, −42 to +18 dB, after the level
 correction: L filled blue (what leaves the jack), R as an orange line when it
 differs. Each pair is a mark on its side's curve with a bar across its
 bandwidth, drawn where the pair actually is, so LAG is visible as the marks
-fanning out during a move. Drag a mark sideways to move that pair (its own
+fanning out during a move. The curve has extra points round each pair and
+midway between neighbours, because evenly spaced ones cut the tops off narrow
+peaks. Drag a mark sideways to move that pair (its own
 offset, kept apart from SPREAD's layout), up to narrow it, down to widen it;
 Ctrl for fine, double-click to reset it. In Independent the marks are drawn on
 the side being edited. A pair below 20 Hz or above 20 kHz is drawn as a
-triangle at the edge of the plot, pointing past it. The header shows the
+triangle at the edge of the plot, pointing past it. Moves, resets, starting
+points and copies can be undone. The header shows the
 topology and mode, and the stereo relation with AMOUNT's value in it.

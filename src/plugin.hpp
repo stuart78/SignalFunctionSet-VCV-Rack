@@ -82,3 +82,7 @@ extern Model* modelSqueezebox;
 extern Model* modelShiver;
 extern Model* modelChurn;
 extern Model* modelStagger;
+extern Model* modelStem;
+extern Model* modelDesk;
+extern Model* modelReturn;
+extern Model* modelBooth;

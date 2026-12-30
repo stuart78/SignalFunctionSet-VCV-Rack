@@ -2,6 +2,8 @@
 <rect width="162.56" height="128.5" fill="#f0f0f0"/>
   <g id="PanelArt">
     <rect x="116.84" y="74.93" width="40.64" height="49.53" rx="1.35" fill="#1a1a1a"/>
+    <rect x="101.60" y="109.22" width="25.40" height="15.24" rx="1.35" fill="#1a1a1a"/>
+    <path d="M115.49 109.22A1.35 1.35 0 0 0 116.84 107.87H117.04V109.42H115.49Z" fill="#1a1a1a"/>
     <rect x="5.08" y="10.16" width="152.40" height="60.96" rx="1.27" fill="#1a1a32"/>
     <g id="Logo" transform="translate(143.150 6.350) scale(0.084667) translate(-1331 -75)">
       <path d="M1331 90.0028H1336V85.0019H1341V95.0037H1346V80.0009H1351V100.005H1356V75H1361V100.005H1366V85.0019H1371V95.0037H1376V90.0028H1381" stroke="#4A4A4A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
@@ -18,7 +20,7 @@
     </g>
   </g>
   <g id="Reticules" style="display:none">
-    <circle cx="10.16" cy="86.36" r="2.99" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
+    <circle cx="10.16" cy="86.36" r="3.02" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
     <circle cx="30.48" cy="86.36" r="5.26" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
     <circle cx="50.80" cy="86.36" r="5.26" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
     <circle cx="71.12" cy="86.36" r="5.26" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
@@ -33,11 +35,11 @@
     <circle cx="10.16" cy="118.11" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
     <circle cx="22.86" cy="118.11" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
     <circle cx="35.56" cy="118.11" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
-    <circle cx="55.88" cy="118.11" r="2.99" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
-    <circle cx="68.58" cy="118.11" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
-    <circle cx="81.28" cy="118.11" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
-    <circle cx="93.98" cy="118.11" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
-    <circle cx="106.68" cy="118.11" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
+    <circle cx="50.80" cy="118.11" r="3.02" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
+    <circle cx="60.96" cy="118.11" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
+    <circle cx="72.39" cy="118.11" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
+    <circle cx="82.55" cy="118.11" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
+    <circle cx="92.71" cy="118.11" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
     <circle cx="121.92" cy="90.17" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
     <circle cx="132.08" cy="90.17" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
     <circle cx="142.24" cy="90.17" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
@@ -50,5 +52,6 @@
     <circle cx="132.08" cy="118.11" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
     <circle cx="142.24" cy="118.11" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
     <circle cx="152.40" cy="118.11" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
+    <circle cx="106.68" cy="118.11" r="3.97" fill="none" stroke="#b2b2b2" stroke-width="0.17"/>
   </g>
 </svg>

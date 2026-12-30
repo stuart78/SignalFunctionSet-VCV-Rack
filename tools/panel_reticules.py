@@ -50,7 +50,7 @@ SIZES = {
     "Rogan3PSWhite": (51.844, 51.844),
     "CKSS": (14.0, 20.641), "CKSSThree": (13.457, 28.348),
     "VCVButton": (18.0, 18.0), "VCVLightBezel": (21.26, 21.26),
-    "VCVLightLatch": (18.0, 18.0), "VCVSlider": (19.843, 76.535),
+    "VCVLightLatch": (18.0, 18.0), "VCVLightButton": (18.0, 18.0), "Fader": (19.843, 33.0 * MM), "VCVSlider": (19.843, 76.535),
     "ChimeExciteSlider": (30.48 * MM, 5.08 * MM),    # custom horizontal slider
     "WheelPitchSlider": (6.4 * MM, 16.0 * MM), "WheelLevelSlider": (6.4 * MM, 26.0 * MM),
     "TinyLight": (1.0 * MM, 1.0 * MM), "SmallLight": (2.0 * MM, 2.0 * MM),
@@ -397,6 +397,20 @@ def group_range(svg, gid):
     return None
 
 
+def inner_corners(plates, r=PLATE_R_MM):
+    """The inward corners where two overlapping plates make an L: (x, y, dx, dy),
+    with dx, dy pointing out of both plates, to be rounded like the outer ones."""
+    out = []
+    for i, (ax, ay, aw, ah) in enumerate(plates):          # a's vertical side
+        for j, (bx, by, bw, bh) in enumerate(plates):      # b's horizontal side
+            if i == j:
+                continue
+            for x, dx in ((ax, -1), (ax + aw, 1)):
+                for y, dy in ((by, -1), (by + bh, 1)):
+                    if bx + r <= x <= bx + bw - r and ay + r <= y <= ay + ah - r:
+                        out.append((x, y, dx, dy))
+    return out
+
 def art_shapes(elems, indent="    ", plates=(), upmm=MM, screens="filled"):
     """What the player SEES: the dark plates and the screens.
 
@@ -410,6 +424,10 @@ def art_shapes(elems, indent="    ", plates=(), upmm=MM, screens="filled"):
     for (x, y, w, h) in plates:
         out.append(f'{indent}<rect x="{x:.2f}" y="{y:.2f}" width="{w:.2f}" '
                    f'height="{h:.2f}" rx="{pr:.2f}" fill="{PLATE}"/>')
+    for (x, y, dx, dy) in inner_corners(plates, pr):
+        e = 0.2 * upmm                                     # tucked under both plates, so no seam shows
+        out.append(f'{indent}<path d="M{x + dx * pr:.2f} {y:.2f}A{pr:.2f} {pr:.2f} 0 0 {0 if dx == dy else 1} {x:.2f} {y + dy * pr:.2f}'
+                   f'H{x - dx * e:.2f}V{y - dy * e:.2f}H{x + dx * pr:.2f}Z" fill="{PLATE}"/>')
     if screens == "none":
         return out
     for k, cx, cy, w, h in elems:
@@ -436,7 +454,7 @@ def guide_shapes(elems, indent="    ", upmm=MM):
     return out
 
 
-def splice(path, old, elems, plates=(), upmm=MM, screens="filled", wmm=None):
+def splice(path, old, elems, plates=(), upmm=MM, screens="filled", wmm=None, logo_top=6.35):
     """Rewrite the two layers this tool owns -- PanelArt and Reticules -- and
     leave every other layer of the designer's file alone. PanelArt carries the
     Signal Function Set mark top right, placed as the designer places it
@@ -444,7 +462,7 @@ def splice(path, old, elems, plates=(), upmm=MM, screens="filled", wmm=None):
     art = art_shapes(elems, "    ", plates, upmm, screens)
     if wmm:
         import panel_logo
-        art.append(panel_logo.group(wmm, upmm))
+        art.append(panel_logo.group(wmm, upmm, top=logo_top))
     guides = guide_shapes(elems, "    ", upmm)
     out = old
     for gid in ("Screens", "PanelArt", "Reticules"):   # drop whatever is there now
@@ -503,6 +521,8 @@ PLATES = {
     "stray": [(35.56, 110.49, 40.64, 16.51)],
     # the three outputs at the foot
     "stagger": [(59.69, 110.49, 36.83, 16.51)],
+    "return": [(1.27, 110.49, 17.78, 16.51)],
+    "desk": [(24.13, 110.49, 21.59, 16.51)],
     "garamut": [(62.23, 110.49, 34.29, 16.51)],
     # EOC and the output grid
     "battery": [(104.14, 80.01, 63.5, 46.99)],
@@ -514,7 +534,7 @@ PLATES = {
     "incquencerout": [(10.16, 12.70, 50.8, 114.30)],
     # the inverted pair, then the pair the right way up
     "mirror": [(5.08, 45.72, 20.32, 81.28), (35.56, 45.72, 20.32, 81.28)],
-    "descant": [(116.84, 74.93, 40.64, 49.53)],
+    "descant": [(116.84, 74.93, 40.64, 49.53), (101.6, 109.22, 25.4, 15.24)],
     # the three outputs at the foot
     "shruti": [(93.98, 110.49, 43.18, 16.51)],
     "harmonium": [(119.38, 110.49, 39.37, 16.51)],
@@ -577,6 +597,10 @@ MODULES = {
     "pole":    ("Pole",    "src/pole.cpp",    "res/pole.svg",    {}),
     "stray":   ("Stray",   "src/stray.cpp",   "res/stray.svg",   {}),
     "stagger": ("Stagger", "src/stagger.cpp", "res/stagger.svg", {}),
+    "stem": ("Stem", "src/stem.cpp", "res/stem.svg", {"x0": 0.0, "mix_FADER_Y": 91.7, "mix_CV_Y": 104.14}),
+    "desk": ("Desk", "src/desk.cpp", "res/desk.svg", {"mix_FADER_Y": 91.7, "mix_CV_Y": 104.14}),
+    "return": ("Return", "src/return.cpp", "res/return.svg", {"mix_FADER_Y": 91.7, "mix_CV_Y": 104.14}),
+    "booth": ("Booth", "src/booth.cpp", "res/booth.svg", {}),
     "garamut": ("Garamut", "src/garamut.cpp", "res/garamut.svg", {}),
     "battery": ("Battery", "src/battery.cpp", "res/battery.svg", {}),
     "wake": ("Wake", "src/wake.cpp", "res/wake.svg", {}),
@@ -619,7 +643,9 @@ MODULES = {
 }
 
 # Panels drawn on the faceplate, with no screen, so the tool does not fill a slab.
-NO_SCREEN_SLAB = {"wheel", "flock", "carillon", "canopy", "garamut", "diapason", "shruti", "harmonium", "squeezebox", "shiver", "churn"}
+LOGO_TOP = {"desk": 3.81, "booth": 3.81}   # their titles are level with a Stem's
+NO_LOGO = {"stem", "return"}     # 4HP, and the room is needed
+NO_SCREEN_SLAB = {"wheel", "flock", "carillon", "canopy", "garamut", "diapason", "shruti", "harmonium", "squeezebox", "shiver", "churn", "desk", "booth"}
 
 # Panels whose ART is now the specification: the designer has drawn them, their
 # screens and plates are flattened into the export, and regenerating over one
@@ -671,5 +697,6 @@ if __name__ == "__main__":
         plates = PLATES.get(key) or [tuple(r) for r in lay.get("plates", [])]
         pl = [(x * upmm, y * upmm, w * upmm, h * upmm) for (x, y, w, h) in plates]
         screens = "none" if key in NO_SCREEN_SLAB else lay.get("screens", "filled")
-        nc, ns = splice(p, old, elems, pl, upmm, screens, wmm)
+        nc, ns = splice(p, old, elems, pl, upmm, screens, None if key in NO_LOGO else wmm,
+                        LOGO_TOP.get(key, 6.35))
         print(f"{key:8} {nc:3} controls, {ns} screen(s) -> {svg}  ({upmm:.4f} units/mm)")
