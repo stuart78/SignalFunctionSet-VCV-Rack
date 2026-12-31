@@ -38,6 +38,28 @@ flags "holds".
 Notes and sequences are entered, edited, programmed or recorded. "Draw" is only
 for a freehand line made with the mouse, as on Trace.
 
+## Do not use "after" or "before" for a place in the signal path
+
+"After Desk's level" reads as time, and it leaves the reader to work out
+what the position means for the sound. Say what the control acts on, or what
+the player will hear:
+
+- "Limiter at 9.9 V, after Desk's level" → "Limiter (keeps Desk's output below 9.9 V)"
+- "Sends come after the fader" → "Sends follow the fader"
+- "Sends come before the fader" → "Sends ignore the fader"
+- "Gain after the compressor" → "Make-up gain"
+
+"After" and "before" are for time and order of events: "after a crash the cycle
+starts again", "the pitch drops after the hit". Post-fader and pre-fader are
+standard mixer terms and are fine. The website's `npm run prose` flags the
+common cases.
+
+## A module's name has no article
+
+Use the bare name for a module, with no article: "Desk records its output",
+"keeps Desk's output below 9.9 V", not "the Desk" or "a Desk". A word that tells
+several copies apart is fine: "the main Desk", "a second Desk", "each Stem".
+
 ## Module descriptions
 
 Say what the module is, in as few words as that needs: "Physical model of an

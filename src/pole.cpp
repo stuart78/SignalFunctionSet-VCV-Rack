@@ -238,7 +238,7 @@ struct Pole : Module {
 		configParam<ModeQ>(MODE_PARAM, 0.f, 3.f, 0.f, "Mode");
 		configParam<TopoQ>(TOPO_PARAM, 0.f, 1.f, 0.f, "Topology");
 		configParam<LagQ>(LAG_PARAM, 0.f, 1.f, 0.f, "Lag (the pairs follow CUTOFF at staggered speeds)");
-		configParam<DriveQ>(DRIVE_PARAM, 0.f, 1.f, 0.f, "Drive (saturation before each series stage)");
+		configParam<DriveQ>(DRIVE_PARAM, 0.f, 1.f, 0.f, "Drive (saturates the input of each series stage)");
 		configSwitch(STEREO_PARAM, 0.f, (float)(PO_NSTEREO - 1), 0.f, "Stereo",
 			{PO_STEREO_NAME[0], PO_STEREO_NAME[1], PO_STEREO_NAME[2], PO_STEREO_NAME[3], PO_STEREO_NAME[4], PO_STEREO_NAME[5]});
 		configParam<AmountQ>(AMOUNT_PARAM, -1.f, 1.f, 0.f, "Amount");
@@ -1125,7 +1125,7 @@ struct PoleWidget : ModuleWidget {
 				[=](size_t i) { m->cvSlewMs = MS[i]; }));
 		}
 		menu->addChild(createIndexSubmenuItem("Level",
-			{"Corrected (gain keeps the peak of the response near a fixed level)", "Uncorrected (no gain after the filter)"},
+			{"Corrected (gain keeps the peak of the response near a fixed level)", "Uncorrected (no gain added)"},
 			[=]() { return m->levelHold ? 0 : 1; }, [=](size_t i) { m->levelHold = i == 0; }));
 		menu->addChild(new MenuSeparator);
 		menu->addChild(createMenuLabel("Drag a pair on the screen sideways to move it, up to narrow it"));

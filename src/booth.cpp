@@ -51,11 +51,11 @@ struct Booth : Module, mix::FinNode {
 		config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
 		configParam<FilterQ>(FILTER_PARAM, -1.f, 1.f, 0.f, "Filter (left lowpass, right highpass)");
 		configParam(THRESH_PARAM, -40.f, 0.f, -12.f, "Threshold", " dB");
-		configParam(GAIN_PARAM, 0.f, 24.f, 0.f, "Gain after the compressor", " dB");
+		configParam(GAIN_PARAM, 0.f, 24.f, 0.f, "Make-up gain", " dB");
 		configParam(RATIO_PARAM, 0.f, 1.f, std::log(2.f) / std::log(20.f), "Ratio", ":1", 20.f, 1.f);
 		configParam(ATTACK_PARAM, 0.f, 1.f, 2.f / 3.f, "Attack", " ms", 1000.f, 0.1f);
 		configParam(RELEASE_PARAM, 0.f, 1.f, std::log(15.f) / std::log(100.f), "Release", " ms", 100.f, 10.f);
-		configSwitch(LIMIT_PARAM, 0.f, 1.f, 0.f, "Limiter at 9.9 V, after the Desk's level (adds 64 samples of delay)", {"off", "on"});
+		configSwitch(LIMIT_PARAM, 0.f, 1.f, 0.f, "Limiter (keeps Desk's output below 9.9 V, adds 64 samples of delay)", {"off", "on"});
 		configInput(FILTER_INPUT, "Filter CV (±5 V is the whole range)");
 		configInput(THRESH_INPUT, "Threshold CV (8 dB per volt)");
 		configInput(SIDE_INPUT, "Sidechain (the compressor follows this instead of the mix)");

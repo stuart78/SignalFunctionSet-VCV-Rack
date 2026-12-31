@@ -381,7 +381,7 @@ crash on the second update. One scratch vector in `cistern-engine.hpp` did this
 from 2.23.0 to 2.28.0.
 
 ### Writing Conventions
-**Tooltips, menus, manuals, docs and comments say what happens in literal terms.** No personified physics or bookkeeping metaphors ("the air takes the treble", "you pay for it"); treat **`takes` and `pays`** as red flags outside their plain literal sense. See **`docs/conventions/writing.md`**.
+**Tooltips, menus, manuals, docs and comments say what happens in literal terms.** No personified physics or bookkeeping metaphors ("the air takes the treble", "you pay for it"); treat **`takes` and `pays`** as red flags outside their plain literal sense. "After" and "before" are for time, never for a place in the signal path ("Limiter, after Desk's level"): say what the control acts on. A module's name has no article: "Desk", not "the Desk". See **`docs/conventions/writing.md`**.
 
 ### Panel Conventions
 **NEVER add virtual screws to a panel.** Signal Function Set faceplates omit the

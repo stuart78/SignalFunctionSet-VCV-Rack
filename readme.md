@@ -53,7 +53,7 @@ Modules grouped by function:
 - [Crystal](#crystal): Quad echo chamber shaped like a real crystal
 - [Cistern](#cistern): Reverb modelled on real rooms, scanned or built from plans
 - [Stray](#stray): Stereo delay that crossfades to other points in its buffer
-- [Stagger](#stagger): Delay with separate time and feedback for each harmonic
+- [Stagger](#stagger): Stereo delay with separate time and feedback for each of 16 harmonics
 
 **Clocks & Sequencers**
 - [Arrange](#arrange): Song-form sequencer: 8 phrases, 4 per-instrument clock buses
@@ -91,8 +91,8 @@ Modules grouped by function:
 - [OP ENV](#op-env): Standalone DX7 operator envelope generator
 
 **Mixer**
-- [Stem](#stem): Mixer channel strip that links to a Desk without cables
-- [Desk](#desk): Mixer master for Stem, with a recorder
+- [Stem](#stem): Channel strip that links to Desk without cables
+- [Desk](#desk): Master and submix, with a recorder
 - [Return](#return): Effect send and return for Desk
 - [Booth](#booth): Filter, compressor and limiter for Desk
 
@@ -308,7 +308,7 @@ A dual sample looper inspired by Steve Reich's phase compositions. Two loops pla
 
 **Outputs:**
 - **Left / Right**: Stereo output pair
-- **Poly**: Four channels, A left, A right, B left, B right, each after its level, filter and pan
+- **Poly**: Four channels, A left, A right, B left, B right, each with its level, filter and pan applied
 - **Sync**: Two channels, a trigger as loop A starts over and one as loop B does
 
 **Context Menu:**
@@ -843,9 +843,9 @@ A stereo filter made of four two-pole filters, called pole pairs. With all four 
 **Features:**
 - **CUTOFF, SPREAD and SHIFT** set where the pairs are. CUTOFF moves all four by the same ratio. SPREAD sets the distance between neighbours, up to two octaves. SHIFT moves all four by the same number of Hz, which changes the ratios between them.
 - **WIDTH and MODE.** WIDTH is the bandwidth of each pair, from 0.02 to 3 octaves. MODE goes from lowpass through bandpass and highpass to notch without steps.
-- **TOPOLOGY** crossfades between series, where each pair filters the output of the one before, and parallel, where all four filter the input and are added together.
+- **TOPOLOGY** crossfades between series, where the signal goes through the pairs one after another, and parallel, where all four filter the input and are added together.
 - **LAG** makes the pairs follow CUTOFF at different speeds, so a fast move spreads them apart and they come back together when it stops.
-- **DRIVE** saturates the signal before each pair in the series chain.
+- **DRIVE** saturates the input of each pair in the series chain.
 - **STEREO and AMOUNT** set how the right side differs from the left: the same, offset in octaves, offset in Hz, mirrored about a frequency, a different spread, or independent.
 - **The screen** shows the frequency response of both sides. Drag a pair sideways to move it and up or down to change its width, and double-click to reset it.
 
@@ -1707,7 +1707,7 @@ See [docs/op-env-manual.md](docs/op-env-manual.md) for the full manual.
 
 ### Mixer
 
-Stem, Desk, Return and Booth are one mixer in separate modules. They are linked without cables and do not have to be next to each other, so you can put a Stem beside the voice it mixes and the Desk anywhere in the rack. A new module links to the same Desk as its neighbour, and the "to" line under its name changes the link. It stays linked when you move it.
+Stem, Desk, Return and Booth are the Signal Function Set Mixing System, one mixer in separate modules. They are linked without cables and do not have to be next to each other, so you can put Stem beside the voice it mixes and Desk anywhere in the rack. A new module links to the same Desk as its neighbour, and the "to" line under its name changes the link. It stays linked when you move it.
 
 #### Stem
 
@@ -1719,13 +1719,13 @@ A stereo channel strip, 4HP wide. Drag its right-hand edge to open up to eight s
 
 **Features:**
 - **Lanes.** Each lane is a whole strip with its own name, Desk, controls and jacks. Opening one moves the modules to the right along. A lane with a cable in it cannot be closed.
-- **Names.** Click the name at the top to type a new one. The Desk lists its Stems by name.
-- **Three sends**, A, B and C, after the fader, or before it with PRE on.
+- **Names.** Click the name at the top to type a new one. Desk lists its Stems by name.
+- **Three sends**, A, B and C. They follow the fader. With PRE on they ignore it, so an effect continues when the fader is down.
 - **SOLO** silences every other Stem in the same mixer that is not soloed. Returns are still heard, so a soloed Stem keeps its effects.
 
 **Controls:** Send A, B and C, Pre, Mute, Solo, Pan, Level (0 dB marked, up to +6 dB).
 **Inputs:** L, R (normalled from L), Pan CV and Level CV. A polyphonic cable into L or R is summed.
-**Outputs:** none. The sound goes to the Desk.
+**Outputs:** none. The sound goes to Desk.
 
 **Context menu:** which Desk it goes to, show that Desk in the rack, number of lanes, send every lane to one Desk.
 
@@ -1738,8 +1738,8 @@ A stereo channel strip, 4HP wide. Drag its right-hand edge to open up to eight s
 The master of the mixer. It adds up the Stems and Returns that go to it and lists each one with a meter. Desk is 10HP.
 
 **Features:**
-- **Submixes.** A Desk can go to another Desk. The first Desk in a patch is the main one, and later ones start out going to it.
-- **REC** records the Desk's output to a WAV file. It never asks for a name: files go to `SignalFunctionSet/recordings` in the Rack user folder, named after the patch, the Desk and the time. The menu can choose another folder, and 16-bit, 24-bit or 32-bit float files.
+- **Submixes.** One Desk can go to another. The first Desk in a patch is the main one, and later ones start out going to it.
+- **REC** records Desk's output to a WAV file. It never asks for a name: files go to `SignalFunctionSet/recordings` in the Rack user folder, with the names of the patch and Desk and the time. The menu can choose another folder, and 16-bit, 24-bit or 32-bit float files.
 - **SOLO** on a submix solos everything that goes to it. On the main Desk it is lit while anything is soloed, and pressing it turns every solo off.
 
 **Controls:** Level, Mute, Solo, Rec.
@@ -1754,10 +1754,10 @@ The master of the mixer. It adds up the Stems and Returns that go to it and list
 
 **[Return on signalfunctionset.com →](https://signalfunctionset.com/projects/return)**
 
-One of a Desk's three sends, out to an effect and back. SND L and SND R carry what the Stems send to A, B or C, and what comes back into RTN L and RTN R is added to the Desk. Return is 4HP. Use one for each send.
+One of Desk's three sends, out to an effect and back. SND L and SND R carry what the Stems send to A, B or C, and what comes back into RTN L and RTN R is added to Desk. Return is 4HP. Use one for each send.
 
 **Features:**
-- **A submix passes its sends on** to the Desk it goes to, so one reverb can serve the whole mixer. A submix with a Return of its own for a send uses that one instead.
+- **A submix passes its sends on** to whichever Desk it goes to, so one reverb can serve the whole mixer. A submix with its own Return for a send uses that one instead.
 - **MUTE** silences what comes back from the effect. The send continues.
 
 **Controls:** Send (A, B or C), Mute, Level.
@@ -1770,17 +1770,17 @@ One of a Desk's three sends, out to an effect and back. SND L and SND R carry wh
 
 **[Booth on signalfunctionset.com →](https://signalfunctionset.com/projects/booth)**
 
-A filter, a compressor and a limiter for the whole mix of one Desk, with no cables to patch. It works on a submix as well as on the main Desk. Booth is 8HP.
+A filter, a compressor and a limiter for Desk's whole mix, with no cables to patch. It works on a submix as well as on the main Desk. Booth is 8HP.
 
 **Features:**
 - **FILTER** is a lowpass to the left of the middle and a highpass to the right. In the middle it is off.
 - **A stereo compressor** with threshold, ratio, attack, release and gain. The screen area shows its curve, the present level and the gain reduction.
 - **SIDE IN** makes the compressor follow another signal, such as a kick drum, instead of the mix.
-- **LIMIT** keeps the Desk's outputs and recordings below 9.9 V. It works after the Desk's LEVEL and delays the outputs by 64 samples.
+- **LIMIT** keeps Desk's outputs and recordings below 9.9 V. Raising Desk's LEVEL makes it limit more. It delays the outputs by 64 samples.
 
 **Controls:** Filter, Gain, Thresh, Ratio, Attack, Release, Limit.
 **Inputs:** Filter CV, Threshold CV and Side In.
-**Outputs:** none. The Desk uses the result.
+**Outputs:** none. Desk uses the result.
 
 ### Utilities
 

@@ -828,7 +828,7 @@
     {
       "slug": "Stagger",
       "name": "Stagger",
-      "description": "Delay with separate time and feedback for each harmonic.",
+      "description": "Stereo delay with separate time and feedback for each of 16 harmonics.",
       "manualUrl": "https://signalfunctionset.com/projects/stagger/",
       "tags": [
         "Delay",
@@ -839,7 +839,7 @@
     {
       "slug": "Stem",
       "name": "Stem",
-      "description": "Mixer channel strip that links to a Desk without cables.",
+      "description": "Part of the Signal Function Set Mixing System. Channel strip that links to Desk without cables.",
       "manualUrl": "https://signalfunctionset.com/projects/stem/",
       "tags": [
         "Mixer",
@@ -850,7 +850,7 @@
     {
       "slug": "Desk",
       "name": "Desk",
-      "description": "Mixer master for Stem, with a recorder.",
+      "description": "Part of the Signal Function Set Mixing System. Master and submix, with a recorder.",
       "manualUrl": "https://signalfunctionset.com/projects/desk/",
       "tags": [
         "Mixer",
@@ -860,7 +860,7 @@
     {
       "slug": "Return",
       "name": "Return",
-      "description": "Effect send and return for Desk.",
+      "description": "Part of the Signal Function Set Mixing System. Effect send and return for Desk.",
       "manualUrl": "https://signalfunctionset.com/projects/return/",
       "tags": [
         "Mixer",
@@ -870,7 +870,7 @@
     {
       "slug": "Booth",
       "name": "Booth",
-      "description": "Filter, compressor and limiter for Desk.",
+      "description": "Part of the Signal Function Set Mixing System. Filter, compressor and limiter for Desk.",
       "manualUrl": "https://signalfunctionset.com/projects/booth/",
       "tags": [
         "Mixer",

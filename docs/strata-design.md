@@ -2,7 +2,7 @@
 
 Design written 2026-10-02. Strata performs what WaveStack builds: WaveStack is
 where a table is drawn, keyed and exported, and Strata is where it is played,
-sequenced and shaped. Built 2026-10-02 (`src/strata.cpp`, `tools/strata-harness.cpp`); hidden.
+sequenced and shaped. Built 2026-10-02 (`src/strata.cpp`, `tools/strata-harness.cpp`), shipped in 2.23.0.
 
 ## The idea
 

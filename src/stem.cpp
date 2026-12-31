@@ -5,7 +5,7 @@
 
 // ─── Stem: a channel of a mixer, anywhere in the rack ────────────────────────
 // Stereo in, pan, level, three sends, mute and solo. Its output goes to a Desk with no
-// cable (src/mix-link.hpp). The sends come after LEVEL, or before it with PRE on;
+// cable (src/mix-link.hpp). The sends follow LEVEL, or ignore it with PRE on;
 // PAN, MUTE and SOLO apply to them either way.
 //
 // Dragging the right-hand edge opens more lanes, up to eight, each a whole strip with a
@@ -67,7 +67,7 @@ struct Stem : Module, StemStrip {      // the first lane, and the others below
 			configParam(par(PAN_PARAM, i), -1.f, 1.f, 0.f, "Pan" + in, "%", 0.f, 100.f);
 			for (int s = 0; s < mix::SENDS; s++)
 				configParam<StemSendQ>(par(SEND_PARAM + s, i), 0.f, 1.f, 0.f, string::f("Send %c", 'A' + s) + in);
-			configSwitch(par(PRE_PARAM, i), 0.f, 1.f, 0.f, "Sends" + in, {"after LEVEL (post)", "before LEVEL (pre)"});
+			configSwitch(par(PRE_PARAM, i), 0.f, 1.f, 0.f, "Sends" + in, {"follow LEVEL (post-fader)", "ignore LEVEL (pre-fader)"});
 			configSwitch(par(MUTE_PARAM, i), 0.f, 1.f, 0.f, "Mute" + in, {"off", "on"});
 			configSwitch(par(SOLO_PARAM, i), 0.f, 1.f, 0.f, "Solo" + in, {"off", "on"});
 			configInput(inp(L_INPUT, i), "Left" + in + " (a poly cable is summed)");
