@@ -1,6 +1,6 @@
 # Stagger design
 
-Built 2026-12-27, no longer hidden from 2026-12-30, as `src/stagger.cpp`, checked by `tools/stagger-harness.cpp`. **The first section describes the module as it is.** The rest is the proposal it started from; its measurements still apply, its list of controls does not.
+Built 2026-12-27, shipped in 2.30.0, as `src/stagger.cpp`, checked by `tools/stagger-harness.cpp`. **The first section describes the module as it is.** The rest is the proposal it started from; its measurements still apply, its list of controls does not.
 
 ## As built
 

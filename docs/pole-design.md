@@ -1,7 +1,6 @@
 # Pole design
 
-A stereo filter of four pole pairs (20HP, slug `Pole`, built 2026-11-14, no
-longer hidden from 2026-12-27). Prototype: `tools/filter-proto.cpp` (free of Rack, renders the
+A stereo filter of four pole pairs (20HP, slug `Pole`, built 2026-11-14, shipped in 2.30.0). Prototype: `tools/filter-proto.cpp` (free of Rack, renders the
 listening WAVs). Module: `src/pole.cpp`. Checks: `tools/pole-harness.cpp`.
 
 ## Why it should exist

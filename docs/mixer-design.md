@@ -1,6 +1,6 @@
 # Stem, Desk, Return, Booth: a mixer in separate modules
 
-Built 2026-12-29, no longer hidden from 2026-12-30. A mixer whose channel strips are modules of their own and
+Built 2026-12-29, shipped in 2.30.0. A mixer whose channel strips are modules of their own and
 find their master without cables and without touching it, so a submix can sit beside
 the modules it belongs to.
 
